@@ -12,8 +12,8 @@
         <item name="colorSurface">@color/a2a_surface</item>
         <item name="colorOnSurface">@color/a2a_text</item>
         <item name="colorOnSurfaceVariant">@color/a2a_text_secondary</item>
-        <!-- 强制无衬线字体，避免个别机型默认衬线字体显旧 -->
-        <item name="android:fontFamily">sans-serif</item>
+        <!-- 内置 Inter 字体：系统字体被换成衬线体时也不会影响界面 -->
+        <item name="android:fontFamily">@font/inter_family</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
