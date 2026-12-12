@@ -23,6 +23,11 @@ android {
     namespace 'com.suda1088.agent2api'
     compileSdk 35
 
+    // AGP 8 默认不生成 BuildConfig，代码里用了 BuildConfig.VERSION_NAME，必须显式开启
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId "com.suda1088.agent2api"
         minSdk 24
