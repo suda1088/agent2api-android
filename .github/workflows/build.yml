@@ -124,6 +124,9 @@ jobs:
     if: needs.check.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # secrets 不能直接写在步骤的 if 里，先在 job 级 env 算好布尔值
+      HAS_KEYSTORE: ${{ secrets.A2A_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -158,7 +161,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Decode keystore
-        if: ${{ secrets.A2A_KEYSTORE_BASE64 != '' }}
+        if: env.HAS_KEYSTORE == 'true'
         run: |
           echo "${{ secrets.A2A_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "A2A_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
