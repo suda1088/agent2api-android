@@ -263,7 +263,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public void onBackPressed() {
         if (webContainer.getVisibility() == View.VISIBLE) {
-            showPanel(false);
+            showPanel(false, null);
             return;
         }
         super.onBackPressed();
