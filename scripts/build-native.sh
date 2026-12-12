@@ -49,6 +49,7 @@ fi
 rustup target add aarch64-linux-android
 
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG"
+export CC_aarch64_linux_android="$CLANG"
 export CXX_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android24-clang++"
 export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
 export RANLIB_aarch64_linux_android="$TOOLCHAIN/llvm-ranlib"
