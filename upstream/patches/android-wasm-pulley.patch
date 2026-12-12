@@ -1,0 +1,27 @@
+diff --git a/desktop-tauri/src-tauri/server/src/server/core/plugin_host/wasm/compilation.rs b/desktop-tauri/src-tauri/server/src/server/core/plugin_host/wasm/compilation.rs
+--- a/desktop-tauri/src-tauri/server/src/server/core/plugin_host/wasm/compilation.rs
++++ b/desktop-tauri/src-tauri/server/src/server/core/plugin_host/wasm/compilation.rs
+@@ -112,7 +112,23 @@
+ pub(crate) fn configure_compatible_target(config: &mut Config) -> Result<bool, String> {
++    // Android 应用沙箱里原生 JIT 不可靠：可执行内存与 membarrier 在
++    // 部分机型上会被拒，wasmtime 会直接 panic（panic=abort），整个
++    // 网关进程崩溃，日志里还看不到任何报错（插件一装就断开正是这个
++    // 症状）。手机上直接走 Pulley 解释执行：不需要可执行内存，插件
++    // 照常跑；这些插件大多是等网络请求，解释执行慢的那点基本感觉不到。
++    if cfg!(target_os = "android") {
++        crate::server::logging::log(
++            "[Plugin]",
++            &format!(
++                "Android 环境：Wasm 引擎使用解释执行兼容模式（{}），不使用原生 JIT",
++                pulley_host_target()
++            ),
++        );
++        apply_pulley_target(config)?;
++        return Ok(true);
++    }
+     if native_jit_fallback_reason().is_some() {
+         apply_pulley_target(config)?;
+         return Ok(true);
+     }
+     Ok(false)
+ }
