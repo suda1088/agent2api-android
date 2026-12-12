@@ -160,6 +160,8 @@ public class MainActivity extends AppCompatActivity {
 
         TextView version = findViewById(R.id.tvVersion);
         version.setText("上游版本 " + BuildConfig.VERSION_NAME);
+        TextView headerVersion = findViewById(R.id.tvHeaderVersion);
+        headerVersion.setText("v" + BuildConfig.VERSION_NAME);
     }
 
     private void bindListeners() {
@@ -439,12 +441,17 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
+    /**
+     * 打开管理面板：完整网关面板（根路径 /，桌面版全功能），
+     * 不用移动版 /m —— /m 是精简版管理面板，缺功能（比如插件安装），
+     * 登录后跳转也容易卡住；完整面板用 cookie 会话，登录后直接进。
+     */
     private void openPanel(boolean inApp) {
         if (!GatewayService.isRunning()) {
             toast("网关未运行，先启动");
             return;
         }
-        String url = NetInfo.localUrl() + "/m";
+        String url = NetInfo.localUrl() + "/";
         if (inApp) {
             showPanel(true, url);
         } else {
@@ -522,6 +529,10 @@ public class MainActivity extends AppCompatActivity {
                 List<String> lines = new ArrayList<>();
                 String line;
                 while ((line = reader.readLine()) != null) {
+                    // EasyClash 出口轮询每秒刷一条“不可用”，没装就是噪音，先滤掉再取末尾
+                    if (line.contains("EasyClash 出口不可用")) {
+                        continue;
+                    }
                     lines.add(line);
                 }
                 int from = Math.max(0, lines.size() - 300);
