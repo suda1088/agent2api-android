@@ -1,0 +1,81 @@
+// Agent2API-Android：把官方 Agent2API 网关（aimod-cc/Agent2API）以 bionic
+// 二进制形态打进 APK，手机本地跑网关，前台 Service 保活，可选局域网 / 公网暴露。
+//
+// 二进制与界面不打进仓库：由 scripts/fetch-upstream.sh 拉上游源码、
+// scripts/build-native.sh 交叉编译、scripts/stage-assets.sh 铺进 assets。
+// 这三步在 CI（.github/workflows/build.yml）里自动跑。
+
+plugins {
+    id 'com.android.application'
+}
+
+// 版本号来自 UPSTREAM_VERSION（如 v3.6.8），由同步工作流写入。
+// 本地没有该文件时回落 0.0.0-dev，保证 `assembleDebug` 随时可跑。
+def upstreamTag = rootProject.file('UPSTREAM_VERSION').exists()
+        ? rootProject.file('UPSTREAM_VERSION').text.trim()
+        : 'v0.0.0-dev'
+def semver = upstreamTag.replaceFirst('^v', '').tokenize('-')[0].tokenize('.')
+def versionCodeValue = semver[0].toInteger() * 10000 +
+        (semver.size() > 1 ? semver[1].toInteger() * 100 : 0) +
+        (semver.size() > 2 ? semver[2].toInteger() : 0)
+
+android {
+    namespace 'com.suda1088.agent2api'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.suda1088.agent2api"
+        minSdk 24
+        targetSdk 35
+        versionCode versionCodeValue
+        versionName upstreamTag.replaceFirst('^v', '')
+        resValue "string", "upstream_version", upstreamTag.replaceFirst('^v', '')
+    }
+
+    signingConfigs {
+        release {
+            // 私钥不进仓库：CI 从 Secrets 解出 keystore，本地从 ~/.gradle 或环境变量读。
+            def storePath = System.getenv('A2A_KEYSTORE')
+            if (storePath && file(storePath).exists()) {
+                storeFile file(storePath)
+                storePassword System.getenv('A2A_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('A2A_KEY_ALIAS')
+                keyPassword System.getenv('A2A_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv('A2A_KEYSTORE')) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            applicationIdSuffix '.debug'
+        }
+    }
+
+    packagingOptions {
+        // 原生二进制必须原样解压出来才能 exec，禁止压缩
+        jniLibs {
+            useLegacyPackaging false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'com.google.android.material:material:1.12.0'
+}
