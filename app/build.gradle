@@ -63,9 +63,12 @@ android {
     }
 
     packagingOptions {
-        // 原生二进制必须原样解压出来才能 exec，禁止压缩
+        // 原生二进制以 lib*.so 形态放 jniLibs，安装时由系统解压到
+        // nativeLibraryDir（0755，可执行）。Android 10+ 禁止从 filesDir
+        // 这类可写目录 exec（W^X，error=13 Permission denied），
+        // 所以必须走这条路，不能再从 assets 解压到 filesDir 里跑。
         jniLibs {
-            useLegacyPackaging false
+            useLegacyPackaging true
         }
     }
 
