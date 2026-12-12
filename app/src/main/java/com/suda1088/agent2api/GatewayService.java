@@ -143,7 +143,19 @@ public class GatewayService extends Service {
             try {
                 int code = serverProcess.waitFor();
                 running = false;
-                lastError = "网关进程已退出（code=" + code + "）";
+                // 退出码也写进 server.log：原生崩溃时子进程来不及写日志，
+                // 这一行是诊断页里唯一能看到的证据（139=段错误，134=主动中止，137=被系统杀掉）。
+                String hint = "";
+                if (code == 139) {
+                    hint = "，疑似原生崩溃（段错误）";
+                } else if (code == 134) {
+                    hint = "，疑似原生崩溃（主动中止）";
+                } else if (code == 137) {
+                    hint = "，可能被系统杀掉（内存不足）";
+                }
+                String msg = "网关进程已退出（code=" + code + hint + "）";
+                NativeRuntime.appendLogLine(GatewayService.this, "[App] " + msg);
+                lastError = msg;
                 releaseWakeLock();
                 updateNotification();
                 broadcastState();
