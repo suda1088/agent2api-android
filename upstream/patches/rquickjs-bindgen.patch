@@ -1,0 +1,15 @@
+diff --git a/desktop-tauri/src-tauri/server/Cargo.toml b/desktop-tauri/src-tauri/server/Cargo.toml
+--- a/desktop-tauri/src-tauri/server/Cargo.toml
++++ b/desktop-tauri/src-tauri/server/Cargo.toml
+@@ -124,7 +124,10 @@
+ chrono = "0.4"
+ chrono-tz = "0.10"
+ croner = "5.0"
+-rquickjs = { version = "0.14", features = ["futures"] }
++# rquickjs-sys 0.14 不提供 aarch64-linux-android 的预生成绑定，
++# 交叉编译会报错找不到 bindings/aarch64-linux-android.rs。
++# 开 bindgen 特性，编译时用 libclang 现场生成绑定。
++rquickjs = { version = "0.14", features = ["futures", "bindgen"] }
+ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+ futures = "0.3"
+ tokio-stream = "0.1"

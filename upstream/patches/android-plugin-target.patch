@@ -1,0 +1,13 @@
+diff --git a/desktop-tauri/src-tauri/server/src/server/core/plugin_host/rpc.rs b/desktop-tauri/src-tauri/server/src/server/core/plugin_host/rpc.rs
+--- a/desktop-tauri/src-tauri/server/src/server/core/plugin_host/rpc.rs
++++ b/desktop-tauri/src-tauri/server/src/server/core/plugin_host/rpc.rs
+@@ -130,6 +130,9 @@
+ /// 所以改成标准三元组，让四处逐字一致。
+ pub(super) fn target_triple() -> String {
+     let arch = std::env::consts::ARCH;
++    if cfg!(target_os = "android") {
++        return format!("{arch}-unknown-linux-gnu");
++    }
+     match std::env::consts::OS {
+         // Windows 的 GNU ABI 我们也发（CI 只出 msvc 包，但保留分支让将来可加）
+         "windows" => format!("{arch}-pc-windows-msvc"),
