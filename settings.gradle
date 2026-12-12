@@ -11,6 +11,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // 液态玻璃库 QWEA0/Liquid-Glass-Android 只发 JitPack
+        maven { url 'https://jitpack.io' }
     }
 }
 
