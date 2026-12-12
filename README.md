@@ -43,7 +43,7 @@ Android 用的是 bionic（`/system/bin/linker64`），没有 `libm.so.6`、没�
 └──────────────────────────────────────────────┘
 ```
 
-- 首次启动把 `assets/native/arm64-v8a/agent2api-server` 解压到 `filesDir/bin/`，`chmod 0755`，`ProcessBuilder` 直接拉起。
+- 网关二进制以 `libagent2api-server.so` 形态放 `jniLibs/arm64-v8a/`，安装时由系统解压到 `nativeLibraryDir`（0755，可执行），`ProcessBuilder` 直接拉起。Android 10+ 禁止从 `filesDir` 这类可写目录 exec（W^X，error=13），所以不能再从 assets 解压到 `filesDir/bin/` 里跑。
 - 界面整份搬进 `filesDir/ui/`，通过 `AGENT2API_UI_DIR` 交给网关自己托管（headless 形态会注入 `web_shim`，桌面端与网页端行为一致）。
 - 数据全部在 `filesDir/agent2api/`（SQLite 库、配置、日志），随 App 数据一起卸载。
 
@@ -143,7 +143,7 @@ app/src/main/java/com/suda1088/agent2api/
 ├── MainActivity.java      状态卡、设置、内嵌 WebView 面板
 ├── GatewayService.java    前台服务：解压、拉起、保活、日志泵
 ├── TunnelService.java     cloudflared 隧道管理
-├── NativeRuntime.java     assets 解压、进程启动、健康探测
+├── NativeRuntime.java     进程启动、健康探测、界面解压
 ├── Config.java            SharedPreferences 配置
 ├── NetInfo.java           局域网地址探测
 └── BootReceiver.java      开机自启（默认关）
@@ -152,7 +152,7 @@ scripts/
 ├── fetch-upstream.sh      拉上游源码（按 tag）
 ├── build-native.sh        交叉编译 agent2api-server
 ├── download-cloudflared.sh 下载 cloudflared
-├── stage-assets.sh        铺资源进 assets
+├── stage-assets.sh        二进制进 jniLibs、界面进 assets
 └── sync-upstream.py       查询/写入上游最新版本
 ```
 
