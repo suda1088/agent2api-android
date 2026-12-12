@@ -66,6 +66,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Fix executable bits (web upload loses +x)
+        run: chmod +x scripts/*.sh gradlew
+
       - name: Restore upstream tag
         run: echo "${{ needs.check.outputs.tag }}" > UPSTREAM_VERSION
 
@@ -123,6 +126,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - name: Fix executable bits (web upload loses +x)
+        run: chmod +x scripts/*.sh gradlew
 
       - name: Restore upstream tag
         run: echo "${{ needs.check.outputs.tag }}" > UPSTREAM_VERSION
