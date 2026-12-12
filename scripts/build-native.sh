@@ -76,9 +76,10 @@ for PATCH in "$ROOT/upstream/patches/"*.patch; do
 done
 
 # 只编 headless 服务端；桌面壳不进入 Android 构建。
+# 注意：不加 --locked。rquickjs-bindgen 补丁给依赖图新增了 bindgen 等
+# crate，Cargo.lock 必须在构建时更新；cargo 会保留其余已锁定版本。
 cargo build \
   --release \
-  --locked \
   -p agent2api-server \
   --target aarch64-linux-android \
   --target-dir "$ROOT/build/cargo-target"
