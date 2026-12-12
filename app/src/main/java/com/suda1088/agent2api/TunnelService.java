@@ -142,7 +142,7 @@ public class TunnelService extends Service {
     }
 
     private void spawn() {
-        File bin = new File(NativeRuntime.binDir(this), NativeRuntime.CLOUDFLARED_BIN);
+        File bin = NativeRuntime.cloudflaredBin(this);
         if (!bin.exists()) {
             lastError = "未找到 cloudflared，本构建未内置公网组件";
             Config.setTunnelWanted(this, false);
