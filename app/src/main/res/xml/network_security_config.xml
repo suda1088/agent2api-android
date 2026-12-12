@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  手机端网关要连 127.0.0.1 / 局域网 IP / 公网 http 上游，全部是明文 http 或
+  用户自签 TLS，故全局放开明文。风险与取舍：网关本身要管理员登录 + API Key，
+  链路嗅探风险由用户自行评估（要消除就配 TLS 后用 https 地址）。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
