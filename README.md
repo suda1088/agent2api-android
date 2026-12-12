@@ -167,6 +167,15 @@ scripts/
 
 ---
 
+## 界面：液态玻璃
+
+主界面是 iOS 26 风格的液态玻璃：全屏浅色极光背景（`res/drawable-nodpi/bg_aurora.png`，带细颗粒供透镜折射）+ 悬浮玻璃顶栏 + 玻璃状态卡 + 四张玻璃设置卡，用开源库 [QWEA0/Liquid-Glass-Android](https://github.com/QWEA0/Liquid-Glass-Android)（MIT，`com.github.QWEA0:liquidglass:v2.0.11`，JitPack）实现，View 体系，不用 Compose。
+
+- API 33+ 走 AGSL 透镜管线：真实 SDF 折射、边缘色散、倾斜设备时高光跟着动；API 24+ 自动降级到 C++/NEON 模糊管线，效果一样能看。
+- 六块玻璃视图的背景来源都是 `#backdrop`（跨层级采样），滚动时由 `MainActivity.enableGlass()` 开启动态背景重绘——这个开关没有 XML 属性，必须在代码里开，否则滚动时玻璃里的折射会冻住。
+- 内嵌管理面板（WebView）不走玻璃：全屏覆盖，玻璃采样 WebView 会让它反复重绘。
+- 折射只在有高频细节的背景上才看得见：纯色或平滑渐变上基本隐形，所以背景特意做了色块边缘 + 颗粒。
+
 ## 协议
 
 AGPL-3.0-only，与上游一致。
