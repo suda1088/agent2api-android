@@ -146,6 +146,19 @@ public final class NativeRuntime {
         t.start();
     }
 
+    /**
+     * 往 server.log 追加一行 App 侧事件（网关进程退出等网关自己写不出来的事）。
+     * 原生崩溃（SIGSEGV/SIGABRT）时子进程来不及写任何日志，这一行业是唯一证据。
+     */
+    public static void appendLogLine(Context context, String line) {
+        File log = logFile(context);
+        try (OutputStream out = new FileOutputStream(log, true)) {
+            String time = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date());
+            out.write((time + " " + line + "\n").getBytes("UTF-8"));
+        } catch (IOException ignored) {
+        }
+    }
+
     /** 等 /health 就绪；超时返回 false。 */
     public static boolean waitHealthy(long timeoutMs) {
         long deadline = System.currentTimeMillis() + timeoutMs;
