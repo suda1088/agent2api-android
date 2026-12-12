@@ -169,7 +169,7 @@ scripts/
 
 - 自动匹配官方版：CI 每天 03:00 UTC 跑 `scripts/sync-upstream.py` 检查官方最新 release，有新版就自动编译发版（`UPSTREAM_VERSION` 跟着官方走），不用手动同步。
 - 应用内每天最多查一次：打开应用时比对官方最新版与当前版本，官方更新且我们仓库已有对应构建时，弹更新提醒，可选「立即更新」（跳到本仓库最新 Release 下载页）、「取消」、「今日不再提醒」、「忽略该版本」。对应构建还没好时不打扰，等 CI 同步完第二天再提醒。
-- 上游 WASM 插件在 aarch64 Android 上会走 `membarrier` 探测 + Pulley 解释执行回退（上游 `plugin_host/wasm/compilation.rs` 已实现），装插件时选 Linux arm64 包。
+- WASM 插件在手机上不走原生 JIT：一律用 Pulley 解释执行（补丁 `upstream/patches/android-wasm-pulley.patch`，改上游 `plugin_host/wasm/compilation.rs` 的 `configure_compatible_target`），避免沙箱里可执行内存被拒导致整个网关进程崩溃、日志里还看不到；这些插件大多是等网络请求，慢的那点基本感觉不到。网关进程万一还是异常退出，App 会把退出码写进日志（139=段错误，134=主动中止，137=被系统杀掉）。
 
 ---
 
