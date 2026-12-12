@@ -53,19 +53,27 @@ export CC_aarch64_linux_android="$CLANG"
 export CXX_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android24-clang++"
 export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
 export RANLIB_aarch64_linux_android="$TOOLCHAIN/llvm-ranlib"
+# rquickjs-sys 不提供 aarch64-linux-android 的预生成绑定，需开 bindgen 特性
+# 现场生成（见 patches/rquickjs-bindgen.patch）；生成时走 NDK sysroot
+# 找目标平台的系统头文件
+export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$NDK/toolchains/llvm/prebuilt/$HOST_TAG/sysroot"
 
 cd "$SRC"
 
-# Android 平台上游默认走 unknown-OS 分支，本补丁显式映射为 Linux 插件包格式。
-PATCH="$ROOT/upstream/patches/android-plugin-target.patch"
-if [ -f "$PATCH" ]; then
+# 应用上游补丁（upstream/patches/*.patch，见 .gitignore 的例外规则）：
+# android-plugin-target：Android 平台上游默认走 unknown-OS 分支，
+#   本补丁显式映射为 Linux 插件包格式；
+# rquickjs-bindgen：rquickjs-sys 不提供 Android 预生成绑定，开 bindgen 现场生成。
+for PATCH in "$ROOT/upstream/patches/"*.patch; do
+  [ -f "$PATCH" ] || continue
   if git -C "$ROOT/upstream/Agent2API" apply --check "$PATCH" >/dev/null 2>&1; then
     git -C "$ROOT/upstream/Agent2API" apply "$PATCH"
+    echo "✓ 已应用补丁：$(basename "$PATCH")"
   else
     echo "补丁已被上游吸收或有冲突，检查 $PATCH" >&2
     git -C "$ROOT/upstream/Agent2API" apply --reverse --check "$PATCH" >/dev/null 2>&1 || exit 1
   fi
-fi
+done
 
 # 只编 headless 服务端；桌面壳不进入 Android 构建。
 cargo build \
