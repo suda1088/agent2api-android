@@ -77,11 +77,15 @@ jobs:
         with:
           targets: aarch64-linux-android
 
-      - name: Setup Android NDK
-        uses: android-actions/setup-android@v3
-
+      # runner 自带 Android SDK（ANDROID_HOME 已设置）。setup-android@v3
+      # 会尝试装已被 Google 下架的 "tools" 包而失败，改用自带 sdkmanager 直装 NDK
       - name: Install Android NDK
-        run: sdkmanager "ndk;26.3.11579264"
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager)"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "ndk;26.3.11579264"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
 
       - name: Cache cargo
         uses: actions/cache@v4
@@ -142,8 +146,14 @@ jobs:
           name: native-arm64
           path: build/native/arm64-v8a
 
+      # runner 自带 Android SDK，setup-android@v3 同上原因会失败，
+      # 改用自带 sdkmanager 补齐编译所需组件（compileSdk 35）
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager)"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Setup Java
         uses: actions/setup-java@v4
