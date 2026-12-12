@@ -87,6 +87,17 @@ jobs:
           "$SDKMANAGER" "ndk;26.3.11579264"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
 
+      # rquickjs 开 bindgen 特性后现场生成绑定，需要 libclang；
+      # runner 自带 clang 时这步几乎不花时间，缺失时才 apt 安装
+      - name: Ensure libclang for bindgen
+        run: |
+          if ldconfig -p | grep -q 'libclang\.so'; then
+            echo "libclang 已就绪"
+          else
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq libclang-dev
+          fi
+
       - name: Cache cargo
         uses: actions/cache@v4
         with:
