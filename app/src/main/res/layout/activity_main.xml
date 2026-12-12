@@ -2,9 +2,12 @@
 <!--
   液态玻璃界面：QWEA0/Liquid-Glass-Android（MIT），View 体系。
   结构：全屏极光背景（ImageView#backdrop）+ 悬浮玻璃顶栏 + 玻璃状态卡
-  + 四张玻璃设置卡。所有玻璃视图的背景来源都是 #backdrop（跨层级采样），
-  滚动时由 MainActivity.enableGlass() 开启动态背景重绘；API 33+ 走 AGSL
-  透镜管线（真实折射/色散/重力感应高光），API 24+ 降级为 C++/NEON 模糊。
+  + 四张玻璃设置卡。所有玻璃视图的背景来源都是 #backdrop（跨层级采样）；
+  背景是静止图片，所以 MainActivity.enableGlass() 里动态背景是关的，
+  玻璃只在首次捕获一次，滚动时跟着内容走，不逐帧重采样。
+  API 33+ 走 AGSL 透镜管线（真实折射/色散/重力感应高光），
+  API 24+ 降级为 C++/NEON 模糊。
+  字体是内置 Inter（res/font/inter_family.xml），不依赖系统字体。
   控件 id 与 MainActivity.java 严格对应，改 id 前先看代码。
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -41,17 +44,37 @@
             app:dispersionStrength="0.12"
             app:glassMaterial="regular"
             app:glassTint="#FFFFFF"
-            app:glassTintStrength="0.35"
+            app:glassTintStrength="0.45"
             app:refractionHeight="12dp"
             app:sensorHighlight="true">
 
-            <androidx.appcompat.widget.Toolbar
-                android:id="@+id/toolbar"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="@android:color/transparent"
-                app:title="Agent2API"
-                app:titleTextColor="@color/a2a_text" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp">
+
+                <TextView
+
+                                android:fontFamily="@font/inter_family"                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Agent2API"
+                    android:textColor="@color/a2a_text"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+
+                                android:fontFamily="@font/inter_family"                    android:id="@+id/tvHeaderVersion"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="v3.6.8"
+                    android:textColor="@color/a2a_text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
         </com.example.liquidglass.LiquidGlassView>
 
         <LinearLayout
@@ -76,7 +99,7 @@
                 app:dispersionStrength="0.12"
                 app:glassMaterial="regular"
                 app:glassTint="#FFFFFF"
-                app:glassTintStrength="0.30"
+                app:glassTintStrength="0.42"
                 app:refractionHeight="12dp"
                 app:sensorHighlight="true">
 
@@ -85,7 +108,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="20dp">
+                    android:padding="18dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -101,7 +124,8 @@
                             android:background="@drawable/dot_off" />
 
                         <TextView
-                            android:id="@+id/statusText"
+
+                                android:fontFamily="@font/inter_family"                            android:id="@+id/statusText"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
@@ -113,7 +137,8 @@
                             android:textStyle="bold" />
 
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnToggle"
+
+                                android:fontFamily="@font/inter_family"                            android:id="@+id/btnToggle"
                             android:layout_width="96dp"
                             android:layout_height="48dp"
                             android:text="启动"
@@ -158,7 +183,8 @@
                         android:orientation="horizontal">
 
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnOpenApp"
+
+                                android:fontFamily="@font/inter_family"                            android:id="@+id/btnOpenApp"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
                             android:layout_height="48dp"
@@ -168,7 +194,8 @@
                             app:cornerRadius="14dp" />
 
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnOpenBrowser"
+
+                                android:fontFamily="@font/inter_family"                            android:id="@+id/btnOpenBrowser"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
                             android:layout_height="48dp"
@@ -179,7 +206,8 @@
                     </LinearLayout>
 
                     <TextView
-                        android:id="@+id/tvPanelHint"
+
+                                android:fontFamily="@font/inter_family"                        android:id="@+id/tvPanelHint"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
@@ -219,7 +247,7 @@
                         app:dispersionStrength="0.12"
                         app:glassMaterial="regular"
                         app:glassTint="#FFFFFF"
-                        app:glassTintStrength="0.30"
+                        app:glassTintStrength="0.42"
                         app:refractionHeight="12dp"
                         app:sensorHighlight="false">
 
@@ -228,12 +256,13 @@
                             android:layout_height="wrap_content"
                             android:orientation="vertical"
                             android:paddingStart="20dp"
-                            android:paddingTop="16dp"
+                            android:paddingTop="14dp"
                             android:paddingEnd="20dp"
-                            android:paddingBottom="16dp">
+                            android:paddingBottom="14dp">
 
                             <TextView
-                                android:layout_width="wrap_content"
+
+                                android:fontFamily="@font/inter_family"                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginBottom="4dp"
                                 android:text="访问范围"
@@ -242,7 +271,8 @@
                                 android:textStyle="bold" />
 
                             <com.google.android.material.materialswitch.MaterialSwitch
-                                android:id="@+id/swLan"
+
+                                android:fontFamily="@font/inter_family"                                android:id="@+id/swLan"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:paddingTop="10dp"
@@ -266,7 +296,7 @@
                         app:dispersionStrength="0.12"
                         app:glassMaterial="regular"
                         app:glassTint="#FFFFFF"
-                        app:glassTintStrength="0.30"
+                        app:glassTintStrength="0.42"
                         app:refractionHeight="12dp"
                         app:sensorHighlight="false">
 
@@ -275,12 +305,13 @@
                             android:layout_height="wrap_content"
                             android:orientation="vertical"
                             android:paddingStart="20dp"
-                            android:paddingTop="16dp"
+                            android:paddingTop="14dp"
                             android:paddingEnd="20dp"
-                            android:paddingBottom="16dp">
+                            android:paddingBottom="14dp">
 
                             <TextView
-                                android:layout_width="wrap_content"
+
+                                android:fontFamily="@font/inter_family"                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginBottom="4dp"
                                 android:text="公网访问"
@@ -289,7 +320,8 @@
                                 android:textStyle="bold" />
 
                             <com.google.android.material.materialswitch.MaterialSwitch
-                                android:id="@+id/swTunnelQuick"
+
+                                android:fontFamily="@font/inter_family"                                android:id="@+id/swTunnelQuick"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:paddingTop="10dp"
@@ -299,7 +331,8 @@
                                 android:textSize="15sp" />
 
                             <TextView
-                                android:layout_width="match_parent"
+
+                                android:fontFamily="@font/inter_family"                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
                                 android:layout_marginStart="52dp"
@@ -309,7 +342,8 @@
                                 android:textSize="12sp" />
 
                             <com.google.android.material.materialswitch.MaterialSwitch
-                                android:id="@+id/swTunnelToken"
+
+                                android:fontFamily="@font/inter_family"                                android:id="@+id/swTunnelToken"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:paddingTop="10dp"
@@ -319,7 +353,8 @@
                                 android:textSize="15sp" />
 
                             <EditText
-                                android:id="@+id/etToken"
+
+                                android:fontFamily="@font/inter_family"                                android:id="@+id/etToken"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:background="@drawable/bg_input"
@@ -332,7 +367,8 @@
                                 android:visibility="gone" />
 
                             <TextView
-                                android:layout_width="match_parent"
+
+                                android:fontFamily="@font/inter_family"                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="10dp"
                                 android:text="⚠ 公网暴露的是完整管理面板，请先在面板里设好管理员账号与强密码"
@@ -354,7 +390,7 @@
                         app:dispersionStrength="0.12"
                         app:glassMaterial="regular"
                         app:glassTint="#FFFFFF"
-                        app:glassTintStrength="0.30"
+                        app:glassTintStrength="0.42"
                         app:refractionHeight="12dp"
                         app:sensorHighlight="false">
 
@@ -363,12 +399,13 @@
                             android:layout_height="wrap_content"
                             android:orientation="vertical"
                             android:paddingStart="20dp"
-                            android:paddingTop="16dp"
+                            android:paddingTop="14dp"
                             android:paddingEnd="20dp"
-                            android:paddingBottom="16dp">
+                            android:paddingBottom="14dp">
 
                             <TextView
-                                android:layout_width="wrap_content"
+
+                                android:fontFamily="@font/inter_family"                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginBottom="4dp"
                                 android:text="保活"
@@ -377,7 +414,8 @@
                                 android:textStyle="bold" />
 
                             <com.google.android.material.materialswitch.MaterialSwitch
-                                android:id="@+id/swAutostart"
+
+                                android:fontFamily="@font/inter_family"                                android:id="@+id/swAutostart"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:paddingTop="10dp"
@@ -387,7 +425,8 @@
                                 android:textSize="15sp" />
 
                             <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnBattery"
+
+                                android:fontFamily="@font/inter_family"                                android:id="@+id/btnBattery"
                                 style="@style/Widget.Material3.Button.OutlinedButton"
                                 android:layout_width="match_parent"
                                 android:layout_height="48dp"
@@ -410,7 +449,7 @@
                         app:dispersionStrength="0.12"
                         app:glassMaterial="regular"
                         app:glassTint="#FFFFFF"
-                        app:glassTintStrength="0.30"
+                        app:glassTintStrength="0.42"
                         app:refractionHeight="12dp"
                         app:sensorHighlight="false">
 
@@ -419,12 +458,13 @@
                             android:layout_height="wrap_content"
                             android:orientation="vertical"
                             android:paddingStart="20dp"
-                            android:paddingTop="16dp"
+                            android:paddingTop="14dp"
                             android:paddingEnd="20dp"
-                            android:paddingBottom="16dp">
+                            android:paddingBottom="14dp">
 
                             <TextView
-                                android:layout_width="wrap_content"
+
+                                android:fontFamily="@font/inter_family"                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginBottom="12dp"
                                 android:text="诊断"
@@ -433,7 +473,8 @@
                                 android:textStyle="bold" />
 
                             <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnLogs"
+
+                                android:fontFamily="@font/inter_family"                                android:id="@+id/btnLogs"
                                 style="@style/Widget.Material3.Button.OutlinedButton"
                                 android:layout_width="match_parent"
                                 android:layout_height="48dp"
@@ -441,7 +482,8 @@
                                 app:cornerRadius="14dp" />
 
                             <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnCopyHome"
+
+                                android:fontFamily="@font/inter_family"                                android:id="@+id/btnCopyHome"
                                 style="@style/Widget.Material3.Button.OutlinedButton"
                                 android:layout_width="match_parent"
                                 android:layout_height="48dp"
@@ -452,7 +494,8 @@
                     </com.example.liquidglass.LiquidGlassView>
 
                     <TextView
-                        android:id="@+id/tvVersion"
+
+                                android:fontFamily="@font/inter_family"                        android:id="@+id/tvVersion"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
