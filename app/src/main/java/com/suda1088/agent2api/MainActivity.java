@@ -28,6 +28,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.example.liquidglass.LiquidGlassView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
@@ -84,6 +85,7 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         bindViews();
+        enableGlass();
         bindListeners();
         loadConfigToUi();
         requestNotificationPermission();
@@ -97,6 +99,27 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         refresh();
+    }
+
+    /**
+     * 液态玻璃：六块玻璃视图（顶栏 / 状态卡 / 四张设置卡）都以 #backdrop
+     * 为背景来源跨层级采样。enableDynamicBackground 必须在代码里开
+     * （没有对应的 XML 属性），否则背景只在首次捕获一次，滚动时玻璃
+     * 里的折射会冻住不动。collectFrameStats 是库自带的帧率统计，正式
+     * 包里关掉。
+     */
+    private void enableGlass() {
+        int[] glassIds = {
+                R.id.glassHeader, R.id.glassStatus, R.id.glassLan,
+                R.id.glassTunnel, R.id.glassKeepalive, R.id.glassDiag,
+        };
+        for (int id : glassIds) {
+            LiquidGlassView glass = findViewById(id);
+            if (glass != null) {
+                glass.setEnableDynamicBackground(true);
+                glass.setCollectFrameStats(false);
+            }
+        }
     }
 
     private void bindViews() {
