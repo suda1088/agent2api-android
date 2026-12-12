@@ -1,0 +1,24 @@
+# Android 构建产物与下载物（不进仓库）
+# Gradle Wrapper（gradlew + gradle/wrapper/*）是源码，必须提交。
+app/build/
+build/
+.gradle/
+local.properties
+*.iml
+.idea/
+.gradle-cache/
+
+# 上游源码与界面（每次构建现场拉取）
+upstream/
+!upstream/patches/
+app/src/main/assets/native/
+app/src/main/assets/ui/
+
+# 签名密钥永不入库
+*.jks
+*.keystore
+keystore.properties
+
+# 系统垃圾
+.DS_Store
+Thumbs.db
