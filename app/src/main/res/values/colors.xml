@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 干净现代亮色：深靛蓝主色 + 柔和浅灰底 + 白卡片 -->
+    <color name="a2a_primary">#4F46E5</color>
+    <color name="a2a_primary_container">#E0E7FF</color>
+    <color name="a2a_on_primary_container">#1E1B4B</color>
+    <color name="a2a_background">#F5F6FA</color>
+    <color name="a2a_surface">#FFFFFF</color>
+    <color name="a2a_text">#191924</color>
+    <color name="a2a_text_secondary">#6B7280</color>
+    <color name="a2a_text_hint">#9AA0AE</color>
+    <color name="a2a_tunnel_link">#2563EB</color>
+    <color name="a2a_warning">#B45309</color>
+</resources>
