@@ -33,10 +33,14 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -69,6 +73,9 @@ public class MainActivity extends AppCompatActivity {
     private FrameLayout webContainer;
     private LinearLayout panel;
     private WebView webView;
+    private TextView panelHint;
+    private long lastPanelProbeMs;
+    private boolean activityVisible;
 
     private boolean bindUi = false;
 
@@ -103,10 +110,11 @@ public class MainActivity extends AppCompatActivity {
 
     /**
      * 液态玻璃：六块玻璃视图（顶栏 / 状态卡 / 四张设置卡）都以 #backdrop
-     * 为背景来源跨层级采样。enableDynamicBackground 必须在代码里开
-     * （没有对应的 XML 属性），否则背景只在首次捕获一次，滚动时玻璃
-     * 里的折射会冻住不动。collectFrameStats 是库自带的帧率统计，正式
-     * 包里关掉。
+     * 为背景来源跨层级采样。背景是一张静止图片，动态背景没有意义还费电，
+     * 所以统一关掉 —— 玻璃只在首次捕获一次，滚动时跟着内容走，不再逐帧
+     * 重采样（之前开着是卡顿的主因）。滚动卡片再降采样一档，省出来的
+     * 帧率比那点模糊细节重要。collectFrameStats 是库自带的帧率统计，
+     * 正式包里关掉。
      */
     private void enableGlass() {
         int[] glassIds = {
@@ -116,8 +124,17 @@ public class MainActivity extends AppCompatActivity {
         for (int id : glassIds) {
             LiquidGlassView glass = findViewById(id);
             if (glass != null) {
-                glass.setEnableDynamicBackground(true);
+                glass.setEnableDynamicBackground(false);
                 glass.setCollectFrameStats(false);
+            }
+        }
+        int[] cardIds = {
+                R.id.glassLan, R.id.glassTunnel, R.id.glassKeepalive, R.id.glassDiag,
+        };
+        for (int id : cardIds) {
+            LiquidGlassView glass = findViewById(id);
+            if (glass != null) {
+                glass.setDownsampleScale(3);
             }
         }
     }
@@ -139,6 +156,7 @@ public class MainActivity extends AppCompatActivity {
         progress = findViewById(R.id.progress);
         webContainer = findViewById(R.id.webContainer);
         panel = findViewById(R.id.panel);
+        panelHint = findViewById(R.id.tvPanelHint);
 
         TextView version = findViewById(R.id.tvVersion);
         version.setText("上游版本 " + BuildConfig.VERSION_NAME);
@@ -149,8 +167,10 @@ public class MainActivity extends AppCompatActivity {
             if (GatewayService.isRunning() || Config.shouldRun(this)) {
                 GatewayService.stop(this);
                 TunnelService.stop(this);
+                statusText.setText("正在停止…");
             } else {
                 GatewayService.start(this);
+                statusText.setText("正在启动…");
             }
             progress.setVisibility(View.VISIBLE);
             statusText.postDelayed(this::refresh, 600);
@@ -248,6 +268,15 @@ public class MainActivity extends AppCompatActivity {
             copyToClipboard(NativeRuntime.homeDir(this).getAbsolutePath());
             toast("已复制数据目录");
         });
+
+        // 地址点一下就复制，省得长按选中
+        View.OnClickListener copyUrl = v -> {
+            copyToClipboard(((TextView) v).getText().toString());
+            toast("已复制地址");
+        };
+        urlLocal.setOnClickListener(copyUrl);
+        urlLan.setOnClickListener(copyUrl);
+        urlTunnel.setOnClickListener(copyUrl);
     }
 
     private void loadConfigToUi() {
@@ -265,6 +294,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        activityVisible = true;
         IntentFilter filter = new IntentFilter(ACTION_STATE);
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(stateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
@@ -276,6 +306,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
+        activityVisible = false;
         try {
             unregisterReceiver(stateReceiver);
         } catch (IllegalArgumentException ignored) {
@@ -316,6 +347,12 @@ public class MainActivity extends AppCompatActivity {
         }
         if (tunnel != null && !tunnel.isEmpty() && !"off".equals(Config.tunnelMode(this))) {
             urlTunnel.setText(tunnel);
+            urlTunnel.setTextColor(getColor(R.color.a2a_tunnel_link));
+            urlTunnel.setVisibility(View.VISIBLE);
+        } else if (running && !"off".equals(Config.tunnelMode(this))) {
+            // 隧道开了但地址还没回来，别让用户以为没开
+            urlTunnel.setText("公网隧道连接中…");
+            urlTunnel.setTextColor(getColor(R.color.a2a_text_secondary));
             urlTunnel.setVisibility(View.VISIBLE);
         } else {
             urlTunnel.setVisibility(View.GONE);
@@ -325,6 +362,81 @@ public class MainActivity extends AppCompatActivity {
             statusText.setText("异常：" + GatewayService.lastError());
             statusDot.setBackgroundResource(R.drawable.dot_err);
         }
+
+        if (running) {
+            probePanelStatus();
+            maybeShowSetupTip();
+        } else {
+            panelHint.setVisibility(View.GONE);
+        }
+    }
+
+    /**
+     * 探一下管理面板的登录状态（GET /api/panel/status，无需鉴权），
+     * 帮用户判断登录页该显示「创建账号」还是「登录」。60 秒内只探一次，
+     * 探不到就悄悄隐藏，不打扰。
+     */
+    private void probePanelStatus() {
+        long now = System.currentTimeMillis();
+        if (now - lastPanelProbeMs < 60_000) {
+            return;
+        }
+        lastPanelProbeMs = now;
+        new Thread(() -> {
+            String hint = null;
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL("http://127.0.0.1:" + Config.PORT + "/api/panel/status").openConnection();
+                conn.setConnectTimeout(2000);
+                conn.setReadTimeout(2000);
+                conn.setRequestMethod("GET");
+                if (conn.getResponseCode() == 200) {
+                    StringBuilder sb = new StringBuilder();
+                    try (BufferedReader r = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
+                        String line;
+                        while ((line = r.readLine()) != null) {
+                            sb.append(line);
+                        }
+                    }
+                    JSONObject json = new JSONObject(sb.toString());
+                    boolean registered = json.optBoolean("registered", false);
+                    boolean captcha = json.optBoolean("captchaEnabled", false);
+                    hint = registered
+                            ? "面板：已有管理员账号，直接登录即可" + (captcha ? "（登录有人机校验）" : "")
+                            : "面板：还没创建管理员账号，点「应用内打开」去创建（密码至少 8 位）";
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+            final String text = hint;
+            panelHint.post(() -> {
+                if (text == null) {
+                    panelHint.setVisibility(View.GONE);
+                } else {
+                    panelHint.setText(text);
+                    panelHint.setVisibility(View.VISIBLE);
+                }
+            });
+        }, "a2a-panel-probe").start();
+    }
+
+    /** 网关第一次跑起来时弹一次操作提示，之后不再打扰。 */
+    private void maybeShowSetupTip() {
+        if (!activityVisible || isFinishing()) {
+            return;
+        }
+        if (getPreferences(MODE_PRIVATE).getBoolean("setupTipShown", false)) {
+            return;
+        }
+        getPreferences(MODE_PRIVATE).edit().putBoolean("setupTipShown", true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("首次使用提示")
+                .setMessage("管理面板第一次打开要创建管理员账号（密码至少 8 位），创建成功会直接进入面板。\n\n如果已经创建过账号，面板会显示登录界面，直接用那个账号登录。\n\n点按钮没反应时：先确认按钮不是灰色的，等页面加载完再点；也可以去「诊断 → 查看网关日志」里找原因。")
+                .setPositiveButton("知道了", null)
+                .show();
     }
 
     private void openPanel(boolean inApp) {
