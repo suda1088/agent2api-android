@@ -1,7 +1,6 @@
 package com.suda1088.agent2api;
 
 import android.content.Context;
-import android.os.Build;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -20,34 +19,31 @@ import java.util.concurrent.TimeUnit;
 /**
  * 原生二进制的安装与运行。
  *
- * APK 里把 bionic 交叉编译好的 agent2api-server 以未压缩形式放在
- * assets/native/arm64-v8a/agent2api-server（见 scripts/stage-assets.sh）。
- * 首次启动解压到 filesDir/bin，chmod 0755，之后直接 ProcessBuilder 拉起。
+ * 二进制以 lib*.so 形态放在 APK 的 jniLibs/arm64-v8a/ 里
+ * （见 scripts/stage-assets.sh），安装时由系统解压到 nativeLibraryDir
+ * 并带 0755，运行时直接从那里拉起。
  *
- * 为什么不用 jniLibs：lib*.so 会被 PackageManager 当作可执行文件解压到
- * nativeLibraryDir 并带 0755，但文件名必须是 lib 前缀且系统会尝试 dlopen 校验；
- * 放 assets 走纯 exec 路径更可控，也方便放 cloudflared 这类独立二进制。
+ * 为什么不用 assets + filesDir：Android 10+ 禁止从 filesDir 这类可写
+ * 目录 exec（W^X，error=13 Permission denied），chmod +x 也救不了；
+ * 只有安装器解压到 nativeLibraryDir 的文件才能 exec。
+ * 上游界面仍走 assets：首次启动解压到 filesDir/ui，网关自己托管。
  */
 public final class NativeRuntime {
 
     public static final String SERVER_BIN = "agent2api-server";
     public static final String CLOUDFLARED_BIN = "cloudflared";
 
-    /** 与 assets 里二进制目录一致。目前只发 arm64-v8a。 */
-    private static String abi() {
-        for (String candidate : Build.SUPPORTED_ABIS) {
-            if ("arm64-v8a".equals(candidate) || "x86_64".equals(candidate)) {
-                return candidate;
-            }
-        }
-        return "arm64-v8a";
-    }
-
     private NativeRuntime() {
     }
 
-    public static File binDir(Context context) {
-        return new File(context.getFilesDir(), "bin");
+    /** 安装器从 jniLibs 解压出来的网关二进制（nativeLibraryDir，0755，可执行）。 */
+    public static File serverBin(Context context) {
+        return new File(context.getApplicationInfo().nativeLibraryDir, "lib" + SERVER_BIN + ".so");
+    }
+
+    /** 安装器从 jniLibs 解压出来的 cloudflared（可选，未内置时文件不存在）。 */
+    public static File cloudflaredBin(Context context) {
+        return new File(context.getApplicationInfo().nativeLibraryDir, "lib" + CLOUDFLARED_BIN + ".so");
     }
 
     public static File uiDir(Context context) {
@@ -67,10 +63,11 @@ public final class NativeRuntime {
     }
 
     /**
-     * 首次运行（或 APK 升级后二进制变化）时解压二进制与界面。
+     * 首次运行（或 APK 升级后界面变化）时解压上游界面到 filesDir/ui。
      *
      * 版本戳放在 filesDir/.assets-version：与 versionName 不同才重解压，
-     * 避免每次启动都复制 30MB 的二进制与整份 ui/。
+     * 避免每次启动都复制整份 ui/。二进制不走这里——它在安装时已由
+     * 系统解压到 nativeLibraryDir，见 serverBin()/cloudflaredBin()。
      */
     public static synchronized void ensureAssets(Context context) throws IOException {
         String version = BuildConfig.VERSION_NAME;
@@ -79,29 +76,24 @@ public final class NativeRuntime {
         if (stamp.exists()) {
             current = readText(stamp).trim();
         }
-        if (version.equals(current) && new File(binDir(context), SERVER_BIN).exists()) {
+        if (version.equals(current) && new File(uiDir(context), "index.html").exists()) {
             return;
         }
 
-        binDir(context).mkdirs();
-        homeDir(context).mkdirs();
-
-        copyAsset(context, "native/" + abi() + "/" + SERVER_BIN, new File(binDir(context), SERVER_BIN), true);
         copyAssetTree(context, "ui", uiDir(context));
-
-        // cloudflared 可选：没有就不算失败，公网隧道入口会提示不支持
-        try {
-            copyAsset(context, "native/" + abi() + "/" + CLOUDFLARED_BIN,
-                    new File(binDir(context), CLOUDFLARED_BIN), true);
-        } catch (IOException ignored) {
-        }
 
         writeText(stamp, version);
     }
 
     /** 拉起网关进程；返回的 Process 由调用方持有以便停止。 */
     public static Process startServer(Context context) throws IOException {
-        File bin = new File(binDir(context), SERVER_BIN);
+        File bin = serverBin(context);
+        if (!bin.exists()) {
+            throw new IOException("未找到网关二进制（仅支持 arm64-v8a 设备），请重装 APK");
+        }
+        if (!bin.canExecute()) {
+            throw new IOException("网关二进制不可执行：" + bin.getAbsolutePath());
+        }
         File home = homeDir(context);
         File ui = uiDir(context);
         home.mkdirs();
