@@ -164,6 +164,11 @@ scripts/
 - 只发 `arm64-v8a`。32 位 ARM 与 x86_64 需要另行交叉编译（脚本里的 `aarch64-linux-android24-clang` 换成对应三元组即可）。
 - 桌面端「Agent 客户端接管」在手机上为空列表（手机上没有 Claude Code / Codex / VS Code 等客户端的配置），模型路由、账号池、网关 Key、请求报表、OpenAI / Anthropic / Images 接口照常工作。
 - 面板里的「软件更新」入口已关闭（`AGENT2API_SELF_UPDATE=0`），更新统一走本项目的 Release，避免它去拉官方的 glibc 包导致服务起不来。
+
+### 版本同步与更新提醒
+
+- 自动匹配官方版：CI 每天 03:00 UTC 跑 `scripts/sync-upstream.py` 检查官方最新 release，有新版就自动编译发版（`UPSTREAM_VERSION` 跟着官方走），不用手动同步。
+- 应用内每天最多查一次：打开应用时比对官方最新版与当前版本，官方更新且我们仓库已有对应构建时，弹更新提醒，可选「立即更新」（跳到本仓库最新 Release 下载页）、「取消」、「今日不再提醒」、「忽略该版本」。对应构建还没好时不打扰，等 CI 同步完第二天再提醒。
 - 上游 WASM 插件在 aarch64 Android 上会走 `membarrier` 探测 + Pulley 解释执行回退（上游 `plugin_host/wasm/compilation.rs` 已实现），装插件时选 Linux arm64 包。
 
 ---
@@ -173,7 +178,7 @@ scripts/
 主界面是 iOS 26 风格的液态玻璃：全屏浅色极光背景（`res/drawable-nodpi/bg_aurora.png`，带细颗粒供透镜折射）+ 悬浮玻璃顶栏 + 玻璃状态卡 + 四张玻璃设置卡，用开源库 [QWEA0/Liquid-Glass-Android](https://github.com/QWEA0/Liquid-Glass-Android)（MIT，`com.github.QWEA0:liquidglass:v2.0.11`，JitPack）实现，View 体系，不用 Compose。
 
 - API 33+ 走 AGSL 透镜管线：真实 SDF 折射、边缘色散、倾斜设备时高光跟着动；API 24+ 自动降级到 C++/NEON 模糊管线，效果一样能看。
-- 六块玻璃视图的背景来源都是 `#backdrop`（跨层级采样），滚动时由 `MainActivity.enableGlass()` 开启动态背景重绘——这个开关没有 XML 属性，必须在代码里开，否则滚动时玻璃里的折射会冻住。
+- 六块玻璃视图的背景来源都是 `#backdrop`（跨层级采样）；背景是静止图片，所以动态背景是关的（`MainActivity.enableGlass()` 里 `setEnableDynamicBackground(false)`），玻璃只在首次捕获一次，滚动时跟着内容走，不逐帧重采样——之前开着是卡顿的主因。
 - 内嵌管理面板（WebView）不走玻璃：全屏覆盖，玻璃采样 WebView 会让它反复重绘。
 - 折射只在有高频细节的背景上才看得见：纯色或平滑渐变上基本隐形，所以背景特意做了色块边缘 + 颗粒。
 
