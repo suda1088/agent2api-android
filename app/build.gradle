@@ -86,4 +86,8 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.webkit:webkit:1.12.1'
     implementation 'com.google.android.material:material:1.12.0'
+    // 液态玻璃：QWEA0/Liquid-Glass-Android（MIT），View 体系，
+    // API 33+ 走 AGSL 透镜管线（真实折射/色散/重力感应高光），
+    // API 24+ 降级到 C++/NEON 模糊管线。用法见 MainActivity.enableGlass()。
+    implementation 'com.github.QWEA0:liquidglass:v2.0.11'
 }
