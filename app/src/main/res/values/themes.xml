@@ -1,7 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.A2A" parent="Theme.Material3.DayNight.NoActionBar">
+    <!-- 干净现代亮色：固定浅色主题，大圆角白卡片，深靛蓝主色 -->
+    <style name="Theme.A2A" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/a2a_primary</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/a2a_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/a2a_on_primary_container</item>
+        <item name="colorSecondaryContainer">@color/a2a_primary_container</item>
+        <item name="colorOnSecondaryContainer">@color/a2a_on_primary_container</item>
+        <item name="android:colorBackground">@color/a2a_background</item>
+        <item name="colorSurface">@color/a2a_surface</item>
+        <item name="colorOnSurface">@color/a2a_text</item>
+        <item name="colorOnSurfaceVariant">@color/a2a_text_secondary</item>
+        <!-- 强制无衬线字体，避免个别机型默认衬线字体显旧 -->
+        <item name="android:fontFamily">sans-serif</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>
