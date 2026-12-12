@@ -6,6 +6,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -41,8 +42,10 @@ import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 主界面：状态卡 + 设置 + 内嵌管理面板。
@@ -304,6 +307,7 @@ public class MainActivity extends AppCompatActivity {
             registerReceiver(stateReceiver, filter);
         }
         refresh();
+        checkForUpdate();
     }
 
     @Override
@@ -439,6 +443,139 @@ public class MainActivity extends AppCompatActivity {
                 .setMessage("管理面板第一次打开要创建管理员账号（密码至少 8 位），创建成功会直接进入面板。\n\n如果已经创建过账号，面板会显示登录界面，直接用那个账号登录。\n\n点按钮没反应时：先确认按钮不是灰色的，等页面加载完再点；也可以去「诊断 → 查看网关日志」里找原因。")
                 .setPositiveButton("知道了", null)
                 .show();
+    }
+
+    /**
+     * 自动匹配官方版：每天最多查一次。官方出了比当前新的版本，
+     * 且我们仓库已有对应构建时，弹一次更新提醒；查不到、没新版、
+     * 或者我们的对应构建还没好（CI 每天 03:00 UTC 同步一次），都悄悄跳过。
+     */
+    private void checkForUpdate() {
+        SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new java.util.Date());
+        if (today.equals(prefs.getString("update_last_attempt", ""))) {
+            return;
+        }
+        prefs.edit().putString("update_last_attempt", today).apply();
+        new Thread(() -> {
+            String officialTag = fetchLatestTag("aimod-cc", "Agent2API");
+            if (officialTag == null) {
+                return;
+            }
+            String official = tagToVersion(officialTag);
+            String installed = BuildConfig.VERSION_NAME;
+            if (official.isEmpty() || compareVersions(official, installed) <= 0) {
+                return;
+            }
+            String ourTag = fetchLatestTag("suda1088", "agent2api-android");
+            String ours = tagToVersion(ourTag);
+            if (ours.isEmpty() || compareVersions(ours, official) < 0) {
+                return; // 我们的对应构建还没好，等 CI 同步，明天再提醒
+            }
+            SharedPreferences p = getPreferences(MODE_PRIVATE);
+            if (official.equals(p.getString("update_ignored_version", ""))) {
+                return;
+            }
+            if (today.equals(p.getString("update_ignored_date", ""))) {
+                return;
+            }
+            runOnUiThread(() -> showUpdateDialog(official));
+        }, "a2a-update-check").start();
+    }
+
+    private void showUpdateDialog(String version) {
+        if (!activityVisible || isFinishing()) {
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("发现新版本 v" + version)
+                .setMessage("官方已发布 v" + version + "，我们的对应版本已同步构建完成，是否更新？")
+                .setItems(new String[]{"立即更新", "取消", "今日不再提醒", "忽略该版本"}, (d, which) -> {
+                    SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+                    String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new java.util.Date());
+                    switch (which) {
+                        case 0:
+                            startActivity(new Intent(Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/suda1088/agent2api-android/releases/latest")));
+                            break;
+                        case 2:
+                            prefs.edit().putString("update_ignored_date", today).apply();
+                            break;
+                        case 3:
+                            prefs.edit().putString("update_ignored_version", version).apply();
+                            break;
+                        default:
+                            break; // 取消：什么都不记，下次检查再提醒
+                    }
+                })
+                .show();
+    }
+
+    /** 跟随重定向拿到 releases/latest 的最终 tag，如 v3.6.9，失败返回 null（不用 API，不吃限流）。 */
+    private static String fetchLatestTag(String owner, String repo) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL("https://github.com/" + owner + "/" + repo + "/releases/latest").openConnection();
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
+            conn.setRequestMethod("GET");
+            conn.setInstanceFollowRedirects(true);
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 400) {
+                return null;
+            }
+            String path = conn.getURL().getPath(); // /owner/repo/releases/tag/vX.Y.Z
+            int idx = path.lastIndexOf("/tag/");
+            if (idx < 0) {
+                return null;
+            }
+            return path.substring(idx + 5);
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    /** "v3.6.9-android" -> "3.6.9"；解析失败返回 ""。 */
+    private static String tagToVersion(String tag) {
+        if (tag == null) {
+            return "";
+        }
+        String v = tag.trim();
+        if (v.startsWith("v") || v.startsWith("V")) {
+            v = v.substring(1);
+        }
+        int dash = v.indexOf('-');
+        if (dash >= 0) {
+            v = v.substring(0, dash);
+        }
+        return v;
+    }
+
+    /** "3.6.9" 与 "3.6.10" 按数字段比较，返回 >0 表示 a 更新。 */
+    private static int compareVersions(String a, String b) {
+        String[] pa = a.split("\\.");
+        String[] pb = b.split("\\.");
+        int n = Math.max(pa.length, pb.length);
+        for (int i = 0; i < n; i++) {
+            int x = i < pa.length ? parseIntSafe(pa[i]) : 0;
+            int y = i < pb.length ? parseIntSafe(pb[i]) : 0;
+            if (x != y) {
+                return x - y;
+            }
+        }
+        return 0;
+    }
+
+    private static int parseIntSafe(String s) {
+        try {
+            return Integer.parseInt(s.replaceAll("[^0-9]", ""));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     /**
