@@ -1,0 +1,266 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No GPU glass library views: explicit inflation fallback with identical IDs.
+     Everything in the console scrolls, including the hero at large font scales.
+     webToolbar is a sibling of webContainer so adding a WebView cannot cover it. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/a2a_background">
+
+    <ImageView
+        android:id="@+id/backdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        android:src="@drawable/bg_aurora" />
+    <View android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="@drawable/bg_console" android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:id="@+id/panel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+        <ScrollView
+            android:id="@+id/consoleScroll"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:clipToPadding="false"
+            android:scrollbars="none">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingTop="16dp"
+                android:paddingBottom="32dp">
+
+                <FrameLayout
+                    android:id="@+id/glassHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_glass_fallback">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingStart="18dp"
+                        android:paddingEnd="18dp"
+                        android:paddingTop="14dp"
+                        android:paddingBottom="14dp">
+                        <TextView style="@style/Text.A2A.Label" android:text="你的手机，本地 AI 网关" />
+                        <TextView
+                            android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp" android:text="Agent2API"
+                            android:textColor="@color/a2a_text" android:textSize="24sp" android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/tvHeaderVersion" style="@style/Text.A2A.Label"
+                            android:layout_marginTop="5dp" android:text="ANDROID · 本地控制台" />
+                    </LinearLayout>
+                </FrameLayout>
+
+                <FrameLayout
+                    android:id="@+id/glassStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_glass_fallback">
+                    <LinearLayout
+                        android:id="@+id/statusCard"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:orientation="vertical" android:padding="18dp">
+                        <LinearLayout
+                            android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:orientation="horizontal" android:gravity="center_vertical">
+                            <View android:id="@+id/statusDot" android:layout_width="10dp" android:layout_height="10dp"
+                                android:layout_marginEnd="10dp" android:background="@drawable/dot_off"
+                                android:importantForAccessibility="no" />
+                            <TextView style="@style/Text.A2A.Label" android:layout_width="0dp"
+                                android:layout_weight="1" android:text="网关状态" />
+                        </LinearLayout>
+                        <TextView
+                            android:id="@+id/statusText" android:layout_width="match_parent"
+                            android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                            android:text="尚未启动" android:textColor="@color/a2a_text"
+                            android:textSize="28sp" android:textStyle="bold"
+                            android:accessibilityLiveRegion="polite" />
+                        <TextView android:id="@+id/tvStatusDetail" style="@style/Text.A2A.Body"
+                            android:layout_marginTop="8dp" android:text="启动后可在本机使用 API；需要时再开启局域网或公网访问。" />
+                        <TextView android:id="@+id/tvPanelHint" style="@style/Text.A2A.Body"
+                            android:layout_marginTop="10dp" android:visibility="gone" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnOpenApp" style="@style/Widget.A2A.Button"
+                            android:layout_marginTop="12dp" android:text="打开管理面板"
+                            app:icon="@drawable/ic_arrow_forward" app:iconGravity="textEnd" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnToggle" style="@style/Widget.A2A.Button.Secondary"
+                            android:layout_marginTop="4dp" android:text="启动网关" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnOpenBrowser" style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:minHeight="48dp" android:paddingTop="10dp" android:paddingBottom="10dp"
+                            android:text="使用外部浏览器打开" android:textSize="14sp" />
+                    </LinearLayout>
+                </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp" android:orientation="vertical"
+                    android:padding="20dp" android:background="@drawable/bg_section">
+                    <TextView style="@style/Text.A2A.Section" android:text="连接地址" />
+                    <TextView style="@style/Text.A2A.Body" android:layout_marginTop="4dp"
+                        android:text="点按可用地址即可复制；接口客户端在地址后添加 /v1。" />
+                    <TextView style="@style/Text.A2A.Label" android:layout_marginTop="16dp" android:text="本机 · 仅这台手机" />
+                    <TextView android:id="@+id/urlLocal" style="@style/Widget.A2A.Address"
+                        android:layout_marginTop="6dp" android:text="http://127.0.0.1:3065" />
+                    <TextView android:id="@+id/urlLan" style="@style/Widget.A2A.Address"
+                        android:layout_marginTop="8dp" android:visibility="gone" />
+                    <TextView android:id="@+id/tvTunnelState" style="@style/Text.A2A.Body"
+                        android:layout_marginTop="12dp" android:text="公网访问未开启"
+                        android:accessibilityLiveRegion="polite" />
+                    <TextView android:id="@+id/urlTunnel" style="@style/Widget.A2A.Address"
+                        android:layout_marginTop="6dp" android:visibility="gone" />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSettings" style="@style/Widget.A2A.Button.Secondary"
+                    android:layout_marginTop="16dp" android:text="连接与运行设置"
+                    app:icon="@drawable/ic_tune" app:iconGravity="textStart" />
+
+                <!-- MainActivity owns expansion and the button's accessible label/state. -->
+                <LinearLayout
+                    android:id="@+id/settingsContent"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical" android:visibility="gone">
+
+                    <LinearLayout android:id="@+id/glassLan"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp" android:background="@drawable/bg_section"
+                        android:padding="20dp" android:orientation="vertical">
+                        <TextView style="@style/Text.A2A.Label" android:text="01 / 网络" />
+                        <TextView style="@style/Text.A2A.Section" android:layout_marginTop="6dp" android:text="访问范围" />
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/swLan" style="@style/Widget.A2A.Switch"
+                            android:layout_marginTop="8dp" android:text="允许局域网访问" />
+                        <TextView style="@style/Text.A2A.Body"
+                            android:text="默认仅本机。开启后，同一网络的设备可连接；只在可信网络使用。更改需重启网关。" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/glassTunnel"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp" android:background="@drawable/bg_section"
+                        android:padding="20dp" android:orientation="vertical">
+                        <TextView style="@style/Text.A2A.Label" android:text="02 / 公网隧道" />
+                        <TextView style="@style/Text.A2A.Section" android:layout_marginTop="6dp" android:text="选择一种连接方式" />
+                        <RadioGroup android:id="@+id/tunnelModeGroup"
+                            android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp" android:orientation="vertical"
+                            android:checkedButton="@id/tunnelOff">
+                            <com.google.android.material.radiobutton.MaterialRadioButton
+                                android:id="@+id/tunnelOff" style="@style/Widget.A2A.Radio" android:text="关闭公网访问" />
+                            <com.google.android.material.radiobutton.MaterialRadioButton
+                                android:id="@+id/tunnelQuick" style="@style/Widget.A2A.Radio" android:text="临时地址 · 无需账号" />
+                            <com.google.android.material.radiobutton.MaterialRadioButton
+                                android:id="@+id/tunnelToken" style="@style/Widget.A2A.Radio" android:text="固定隧道 · 使用 Token" />
+                        </RadioGroup>
+                        <TextView style="@style/Text.A2A.Body"
+                            android:text="临时地址在隧道重新创建后可能改变。固定域名需先在 Cloudflare 中配置，目标指向 http://localhost:3065。" />
+                        <LinearLayout android:id="@+id/tokenSection"
+                            android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:orientation="vertical" android:visibility="gone" android:layout_marginTop="16dp">
+                            <TextView style="@style/Text.A2A.Label" android:text="命名隧道 Token" android:labelFor="@id/etToken" />
+                            <EditText android:id="@+id/etToken"
+                                android:layout_width="match_parent" android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp" android:minHeight="56dp"
+                                android:padding="14dp" android:background="@drawable/bg_input"
+                                android:hint="粘贴 Cloudflare 隧道 Token"
+                                android:inputType="textPassword" android:singleLine="true"
+                                android:importantForAutofill="no" android:saveEnabled="false"
+                                android:textSize="14sp" android:textColor="@color/a2a_text"
+                                android:textColorHint="@color/a2a_text_hint" android:imeOptions="actionDone" />
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnSaveTunnel" style="@style/Widget.A2A.Button"
+                                android:layout_marginTop="10dp" android:text="保存并连接" />
+                            <TextView style="@style/Text.A2A.Body" android:layout_marginTop="6dp"
+                                android:text="更改 Token 后请点保存；网关未启动时仅保存配置。" />
+                        </LinearLayout>
+                        <TextView style="@style/Text.A2A.Body" android:layout_marginTop="14dp"
+                            android:padding="12dp" android:background="@drawable/bg_address"
+                            android:text="安全提醒：公网会暴露完整管理面板。请先设置管理员和强密码，长期使用建议配置 Cloudflare Access。"
+                            android:textColor="@color/a2a_warning" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/glassKeepalive"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp" android:background="@drawable/bg_section"
+                        android:padding="20dp" android:orientation="vertical">
+                        <TextView style="@style/Text.A2A.Label" android:text="03 / 后台运行" />
+                        <TextView style="@style/Text.A2A.Section" android:layout_marginTop="6dp" android:text="让服务更稳定" />
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/swAutostart" style="@style/Widget.A2A.Switch"
+                            android:layout_marginTop="8dp" android:text="手机开机后启动网关" />
+                        <TextView android:id="@+id/tvBatteryState" style="@style/Text.A2A.Body"
+                            android:layout_marginTop="4dp" android:text="正在读取电池优化状态…" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnBattery" style="@style/Widget.A2A.Button.Secondary"
+                            android:layout_marginTop="10dp" android:text="检查电池优化设置" />
+                        <TextView style="@style/Text.A2A.Body" android:layout_marginTop="6dp"
+                            android:text="部分系统还需开启自启动和后台白名单。前台通知不代表系统绝不会停止应用；强行停止后需手动重新开启。" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/glassDiag"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp" android:background="@drawable/bg_section"
+                        android:padding="20dp" android:orientation="vertical">
+                        <TextView style="@style/Text.A2A.Label" android:text="04 / 诊断" />
+                        <TextView style="@style/Text.A2A.Section" android:layout_marginTop="6dp" android:text="出问题时，先看原因" />
+                        <TextView style="@style/Text.A2A.Body" android:layout_marginTop="6dp"
+                            android:text="保留最近的退出码和日志，区分网关退出、隧道断开与系统停止。分享日志前请移除密钥和账号信息。" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnLogs" style="@style/Widget.A2A.Button.Secondary"
+                            android:layout_marginTop="12dp" android:text="查看运行日志" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnCopyHome" style="@style/Widget.A2A.Button.Secondary"
+                            android:layout_marginTop="4dp" android:text="复制数据目录路径" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnMore" style="@style/Widget.A2A.Button.Secondary"
+                            android:layout_marginTop="4dp" android:text="外观与退出选项" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView android:id="@+id/tvVersion" style="@style/Text.A2A.Label"
+                    android:layout_marginTop="20dp" android:gravity="center"
+                    android:text="手机即网关 · 数据存储于本机" />
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+
+    <!-- Activity adds its WebView here. The 64dp top inset reserves webToolbar. -->
+    <FrameLayout android:id="@+id/webContainer"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:paddingTop="64dp" android:background="@color/a2a_surface" android:visibility="gone" />
+    <LinearLayout android:id="@+id/webToolbar"
+        android:layout_width="match_parent" android:layout_height="64dp"
+        android:layout_gravity="top" android:gravity="center_vertical"
+        android:orientation="horizontal" android:paddingStart="8dp" android:paddingEnd="16dp"
+        android:background="@color/a2a_surface" android:elevation="3dp" android:visibility="gone">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnClosePanel" style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content" android:layout_height="match_parent"
+            android:minWidth="48dp" android:minHeight="48dp" android:text="返回"
+            android:contentDescription="返回本地控制台" app:icon="@drawable/ic_back" />
+        <TextView style="@style/Text.A2A.Section" android:layout_width="0dp"
+            android:layout_weight="1" android:layout_marginStart="8dp" android:text="管理面板"
+            android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+
+    <com.google.android.material.progressindicator.LinearProgressIndicator
+        android:id="@+id/progress" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="bottom" android:indeterminate="true" android:visibility="gone"
+        app:indicatorColor="@color/a2a_primary" app:trackColor="@color/a2a_primary_container" />
+</FrameLayout>
