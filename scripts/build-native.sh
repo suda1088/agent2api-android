@@ -56,7 +56,27 @@ export RANLIB_aarch64_linux_android="$TOOLCHAIN/llvm-ranlib"
 # rquickjs-sys 不提供 aarch64-linux-android 的预生成绑定，需开 bindgen 特性
 # 现场生成（见 patches/rquickjs-bindgen.patch）；生成时走 NDK sysroot
 # 找目标平台的系统头文件
-export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$NDK/toolchains/llvm/prebuilt/$HOST_TAG/sysroot"
+RESOURCE_DIR="$("$TOOLCHAIN/clang" -print-resource-dir)"
+if [ ! -f "$RESOURCE_DIR/include/stdbool.h" ]; then
+  echo "错误：NDK clang resource-dir 缺少 stdbool.h：$RESOURCE_DIR" >&2
+  exit 1
+fi
+export LIBCLANG_PATH="${LIBCLANG_PATH:-$NDK/toolchains/llvm/prebuilt/$HOST_TAG/lib}"
+export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$NDK/toolchains/llvm/prebuilt/$HOST_TAG/sysroot -resource-dir=$RESOURCE_DIR ${BINDGEN_EXTRA_CLANG_ARGS:-}"
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+# This constrained build workspace is non-root and omits a system host cc. Zig
+# provides a hermetic host C compiler for procedural build dependencies; the
+# Android target linker remains the official NDK clang wrapper above.
+if ! command -v cc >/dev/null 2>&1; then
+  if [ -n "${A2A_HOST_ZIG:-}" ] && [ -x "$A2A_HOST_ZIG" ]; then
+    export CC="$A2A_HOST_ZIG cc -target x86_64-linux-gnu -fno-sanitize=all"
+    export CXX="$A2A_HOST_ZIG c++ -target x86_64-linux-gnu -fno-sanitize=all"
+    export AR="${A2A_HOST_ZIG%/zig}/zig ar"
+  else
+    echo "错误：找不到宿主机 C 编译器。可设置 A2A_HOST_ZIG=/path/to/zig 供构建期 C 依赖使用。" >&2
+    exit 1
+  fi
+fi
 
 cd "$SRC"
 
