@@ -1,246 +1,151 @@
-name: build
+name: Android Debug APK
 
-# 两条触发：
-#   · 每天 03:00 UTC 检查上游新版本，有就自动编译发版；
-#   · push / PR 时只编译不发布（验证工程本身还能构建）。
-#   · 手动 workflow_dispatch 可指定 tag 强制重编。
+# Test delivery only: never publish a Release or commit to the repository.
 on:
-  schedule:
-    - cron: '0 3 * * *'
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-    inputs:
-      upstream_tag:
-        description: '强制编译的官方 tag（留空=最新 release）'
-        required: false
+  push:
+    branches: [main, master]
+  pull_request:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: android-debug-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: '2'
+  CARGO_INCREMENTAL: '0'
 
 jobs:
-  # ── 1. 查上游版本 ─────────────────────────────────────────────
-  check:
-    runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.sync.outputs.tag }}
-      changed: ${{ steps.sync.outputs.changed }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Sync upstream version
-        id: sync
-        run: |
-          set +e
-          python3 scripts/sync-upstream.py --file UPSTREAM_VERSION
-          code=$?
-          set -e
-          tag="$(cat UPSTREAM_VERSION 2>/dev/null || echo v0.0.0)"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if [ -n "${{ github.event.inputs.upstream_tag }}" ]; then
-            echo "${{ github.event.inputs.upstream_tag }}" > UPSTREAM_VERSION
-            echo "tag=${{ github.event.inputs.upstream_tag }}" >> "$GITHUB_OUTPUT"
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$code" = "0" ] && [ "${{ github.event_name }}" = "schedule" ]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" != "schedule" ]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          fi
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # ── 2. 编原生网关（bionic aarch64）─────────────────────────────
   native:
-    needs: check
-    if: needs.check.outputs.changed == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
-
-      - name: Fix executable bits (web upload loses +x)
-        run: chmod +x scripts/*.sh gradlew
-
-      - name: Restore upstream tag
-        run: echo "${{ needs.check.outputs.tag }}" > UPSTREAM_VERSION
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+      - name: Prepare scripts and pinned source version
+        run: |
+          chmod +x scripts/*.sh gradlew
+          test "$(tr -d '[:space:]' < UPSTREAM_VERSION)" = 'v3.6.9'
+          df -h .
+          free -h
+      - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-
-      # runner 自带 Android SDK（ANDROID_HOME 已设置）。setup-android@v3
-      # 会尝试装已被 Google 下架的 "tools" 包而失败，改用自带 sdkmanager 直装 NDK
       - name: Install Android NDK
+        shell: bash
         run: |
+          set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager)"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" "ndk;26.3.11579264"
+          "$SDKMANAGER" 'ndk;26.3.11579264'
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
-
-      # rquickjs 开 bindgen 特性后现场生成绑定，需要 libclang；
-      # runner 自带 clang 时这步几乎不花时间，缺失时才 apt 安装
-      - name: Ensure libclang for bindgen
-        run: |
-          if ldconfig -p | grep -q 'libclang\.so'; then
-            echo "libclang 已就绪"
-          else
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq libclang-dev
-          fi
-
-      - name: Cache cargo
+      - name: Cache Cargo downloads
         uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            build/cargo-target
-          key: cargo-a2a-${{ needs.check.outputs.tag }}-${{ hashFiles('UPSTREAM_VERSION') }}
-          restore-keys: cargo-a2a-
-
-      - name: Fetch upstream source
-        run: ./scripts/fetch-upstream.sh "${{ needs.check.outputs.tag }}"
-
-      - name: Build agent2api-server for Android
-        run: ./scripts/build-native.sh
-
-      - name: Download cloudflared
-        run: ./scripts/download-cloudflared.sh
-
-      - name: Verify binary is bionic
+          key: cargo-registry-android-v3.6.9-${{ hashFiles('upstream/patches/*.patch') }}
+          restore-keys: cargo-registry-android-v3.6.9-
+      - name: Fetch pinned upstream and build native binaries
+        shell: bash
         run: |
-          set -e
-          readelf -d build/native/arm64-v8a/agent2api-server | grep NEEDED
-          if readelf -d build/native/arm64-v8a/agent2api-server | grep -q 'libm.so.6'; then
-            echo "错误：产出仍是 glibc 二进制" >&2
-            exit 1
-          fi
-
-      - name: Upload native artifacts
-        uses: actions/upload-artifact@v4
+          set -euo pipefail
+          ./scripts/fetch-upstream.sh "$(tr -d '[:space:]' < UPSTREAM_VERSION)"
+          git -C upstream/Agent2API rev-parse HEAD
+          ./scripts/build-native.sh
+          ./scripts/download-cloudflared.sh
+      - name: Verify Android ELF binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          for bin in build/native/arm64-v8a/agent2api-server build/native/arm64-v8a/cloudflared; do
+            readelf -h "$bin" | grep -q 'AArch64'
+            readelf -l "$bin"
+            readelf -d "$bin"
+            if readelf -l "$bin" | grep -E 'ld-linux|ld-musl'; then
+              echo 'Linux dynamic loader is incompatible with Android' >&2
+              exit 1
+            fi
+            if readelf -d "$bin" | grep -E 'libc\.so\.6|libm\.so\.6|libgcc_s\.so\.1'; then
+              echo 'glibc dependency is incompatible with Android' >&2
+              exit 1
+            fi
+          done
+          readelf -l build/native/arm64-v8a/agent2api-server | grep -q '/system/bin/linker64'
+          sha256sum build/native/arm64-v8a/* > build/native/SHA256SUMS
+      - uses: actions/upload-artifact@v4
         with:
           name: native-arm64
-          path: build/native/arm64-v8a/*
+          path: |
+            build/native/arm64-v8a/*
+            build/native/SHA256SUMS
+          if-no-files-found: error
           retention-days: 7
 
-  # ── 3. 打 APK ─────────────────────────────────────────────────
   apk:
-    needs: [check, native]
-    if: needs.check.outputs.changed == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      # secrets 不能直接写在步骤的 if 里，先在 job 级 env 算好布尔值
-      HAS_KEYSTORE: ${{ secrets.A2A_KEYSTORE_BASE64 != '' }}
+    needs: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-
-      - name: Fix executable bits (web upload loses +x)
-        run: chmod +x scripts/*.sh gradlew
-
-      - name: Restore upstream tag
-        run: echo "${{ needs.check.outputs.tag }}" > UPSTREAM_VERSION
-
-      - name: Download native artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: native-arm64
-          path: build/native/arm64-v8a
-
-      # runner 自带 Android SDK，setup-android@v3 同上原因会失败，
-      # 改用自带 sdkmanager 补齐编译所需组件（compileSdk 35）
-      - name: Setup Android SDK
-        run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager)"
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - run: chmod +x scripts/*.sh gradlew
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Fetch upstream UI
-        run: ./scripts/fetch-upstream.sh "${{ needs.check.outputs.tag }}"
-
-      - name: Stage assets
-        run: ./scripts/stage-assets.sh
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Decode keystore
-        if: env.HAS_KEYSTORE == 'true'
+      - name: Install Android SDK components
+        shell: bash
         run: |
-          echo "${{ secrets.A2A_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "A2A_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          echo "A2A_KEYSTORE_PASSWORD=${{ secrets.A2A_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
-          echo "A2A_KEY_ALIAS=${{ secrets.A2A_KEY_ALIAS }}" >> "$GITHUB_ENV"
-          echo "A2A_KEY_PASSWORD=${{ secrets.A2A_KEY_PASSWORD }}" >> "$GITHUB_ENV"
-
-      - name: Build APK
-        run: |
-          if [ -n "${A2A_KEYSTORE:-}" ]; then
-            ./gradlew assembleRelease --no-daemon
-            echo "APK=app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
-          else
-            ./gradlew assembleDebug --no-daemon
-            echo "APK=app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
-          fi
-
-      - name: Rename APK
-        run: |
-          tag="${{ needs.check.outputs.tag }}"
-          name="Agent2API-Android-${tag#v}.apk"
-          cp "$APK" "$RUNNER_TEMP/$name"
-          sha256sum "$RUNNER_TEMP/$name" > "$RUNNER_TEMP/$name.sha256"
-          echo "APK_NAME=$name" >> "$GITHUB_ENV"
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager)"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: actions/download-artifact@v4
         with:
-          name: apk
-          path: |
-            ${{ runner.temp }}/*.apk
-            ${{ runner.temp }}/*.sha256
-
-      - name: Publish release
-        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.check.outputs.tag }}-android
-          name: "${{ needs.check.outputs.tag }} (Android)"
-          body: |
-            跟随上游 [aimod-cc/Agent2API](https://github.com/aimod-cc/Agent2API) `${{ needs.check.outputs.tag }}`。
-
-            - 内置 bionic 交叉编译的 `agent2api-server`，手机本地运行，无需 root
-            - 内置上游完整管理面板（应用内 WebView 与外部浏览器均可用）
-            - 可选局域网访问与 Cloudflare 公网隧道
-          files: |
-            ${{ runner.temp }}/*.apk
-            ${{ runner.temp }}/*.sha256
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Commit version bump
-        if: ${{ github.event_name == 'schedule' && needs.check.outputs.changed == 'true' }}
+          name: native-arm64
+          path: build/native
+      - name: Verify native transfer and stage pinned UI
         run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add UPSTREAM_VERSION
-          git commit -m "chore: follow upstream ${{ needs.check.outputs.tag }}" || exit 0
-          git push
+          sha256sum -c build/native/SHA256SUMS
+          ./scripts/fetch-upstream.sh "$(tr -d '[:space:]' < UPSTREAM_VERSION)"
+          ./scripts/stage-assets.sh
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run policy tests and build Debug APK
+        run: |
+          sh tests/runtime/run.sh
+          ./gradlew --no-daemon --max-workers=2 -Dorg.gradle.jvmargs='-Xmx2g -Dfile.encoding=UTF-8' :app:assembleDebug :app:lintDebug
+      - name: Verify APK contents and signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          python3 - "$APK" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              for name in ('lib/arm64-v8a/libagent2api-server.so', 'lib/arm64-v8a/libcloudflared.so', 'assets/ui/index.html', 'assets/ui/m.html', 'assets/ui/m/mobile.js'):
+                  info = z.getinfo(name)
+                  assert info.file_size > 0, name
+                  print(name, info.file_size)
+          PY
+          mkdir -p delivery
+          cp "$APK" delivery/Agent2API-Android-3.6.9-refactor-debug.apk
+          (cd delivery && sha256sum *.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-reports
+          path: app/build/reports/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Agent2API-Android-debug
+          path: delivery/*
+          if-no-files-found: error
+          retention-days: 14
