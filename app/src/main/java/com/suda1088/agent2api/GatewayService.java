@@ -8,215 +8,294 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.IBinder;
 import android.os.PowerManager;
-
 import androidx.core.app.NotificationCompat;
+import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
-/**
- * 网关前台服务。
- *
- * 保活策略（按「用户不用时别乱占后台」的要求分三层）：
- *   1. 前台通知 + dataSync 类型：系统不会在内存紧张时优先杀它；
- *   2. PARTIAL_WAKE_LOCK：只在网关运行期间持有，息屏时 CPU 仍能跑 SSE 转发；
- *      停止即释放，不做「永久锁屏」；
- *   3. 不做 JobScheduler 定时拉起、不做 WorkManager 轮询 —— 用户主动停止后
- *      除开机自启（可关）外不会有任何后台动作。
- *
- * START_STICKY 让系统在内存回收后拉起（onStartCommand 收到 null intent 时
- * 按「恢复上次状态」处理），但用户主动 stopService 不会被拉回。
- */
+/** Main-looper state machine; extraction, probes and waitFor run off the UI thread. */
 public class GatewayService extends Service {
-
     public static final String ACTION_START = "com.suda1088.agent2api.START";
+    public static final String ACTION_RESTART = "com.suda1088.agent2api.RESTART";
     public static final String ACTION_STOP = "com.suda1088.agent2api.STOP";
-
     static final String CHANNEL_GATEWAY = "gateway";
     static final int NOTIF_GATEWAY = 1001;
-
-    private static volatile boolean running = false;
+    private static final String EXPLICIT_STOP = "gateway_explicitly_stopped";
+    private static final String LAST_FAILURE = "gateway_last_failure";
+    private static final String REQUEST = "runtime_request";
+    private static final String BREAKER = "gateway_circuit_open";
+    private static final AtomicLong requests = new AtomicLong();
+    private static volatile boolean running;
     private static volatile String lastError = "";
-
-    private Process serverProcess;
+    private static volatile String state = "stopped";
+    private final Handler main = new Handler(Looper.getMainLooper());
+    // One process-wide serial lane also orders teardown across Service instances.
+    private static final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private static volatile Process previousChild;
+    private final RunGeneration lifetime = new RunGeneration();
+    private final RetryBudget retry = new RetryBudget();
+    private volatile Process serverProcess;
     private PowerManager.WakeLock wakeLock;
+    private static volatile GatewayService instance;
+    private boolean destroyed;
+    private boolean busy;
 
-    public static boolean isRunning() {
-        return running;
-    }
+    public static boolean isRunning() { return running; }
+    public static String lastError() { return lastError; }
+    /** stopped / starting / running / retrying / error */
+    public static String state() { return state; }
+    public static boolean hasExplicitStop(Context context) { return Config.prefs(context).getBoolean(EXPLICIT_STOP, false); }
+    public static boolean shouldRetryLastFailure(Context context) { return Config.prefs(context).getBoolean(LAST_FAILURE, false); }
 
-    public static String lastError() {
-        return lastError;
-    }
+    public static void start(Context context) { launch(context, false); }
 
-    public static void start(Context context) {
+    /** In-place restart: invalidates callbacks, reaps old child before the worker starts a new one. */
+    public static void restart(Context context) { launch(context, true); }
+
+    private static void launch(Context context, boolean restart) {
+        if (restart && instance != null) instance.requestCancel();
+        Config.prefs(context).edit().putBoolean(EXPLICIT_STOP, false).apply();
+        if (restart || !running) { state = "starting"; lastError = ""; }
+        long request = requests.incrementAndGet();
         Config.setShouldRun(context, true);
-        Intent intent = new Intent(context, GatewayService.class).setAction(ACTION_START);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(intent);
-        } else {
-            context.startService(intent);
+        Config.prefs(context).edit().putBoolean(BREAKER, false).apply();
+        // Older installs may not have a separate tunnel intent yet. Never overwrite an explicit stop.
+        if (!Config.prefs(context).contains(Config.KEY_TUNNEL_WANTED)
+                && !"off".equals(Config.tunnelMode(context))) Config.setTunnelWanted(context, true);
+        Intent intent = new Intent(context, GatewayService.class).setAction(restart ? ACTION_RESTART : ACTION_START)
+                .putExtra(REQUEST, request);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent);
+            else context.startService(intent);
+            Config.prefs(context).edit().putBoolean(LAST_FAILURE, false).apply();
+        } catch (RuntimeException e) {
+            Config.setShouldRun(context, false);
+            Config.prefs(context).edit().putBoolean(LAST_FAILURE, true).apply();
+            state = "error";
+            lastError = "系统拒绝启动网关服务：" + e.getClass().getSimpleName() + "；请在应用前台重试";
+            signal(context);
         }
     }
 
     public static void stop(Context context) {
+        requests.incrementAndGet();
         Config.setShouldRun(context, false);
-        TunnelService.stop(context);
-        context.stopService(new Intent(context, GatewayService.class));
+        Config.prefs(context).edit().putBoolean(EXPLICIT_STOP, true).apply();
+        state = "stopped";
+        lastError = "";
+        // Gateway shutdown pauses transport without erasing the user's selected tunnel intent.
+        TunnelService.pause(context);
+        GatewayService service = instance;
+        if (service != null) service.requestCancel();
+        try { context.stopService(new Intent(context, GatewayService.class)); }
+        catch (RuntimeException e) {
+            lastError = "系统拒绝停止网关服务：" + e.getClass().getSimpleName();
+            signal(context);
+        }
     }
 
-    @Override
-    public void onCreate() {
+    @Override public void onCreate() {
         super.onCreate();
+        instance = this;
         createChannel();
-        updateNotification();
-        broadcastState();
     }
 
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null) {
-            // 系统重建进程：仅恢复用户之前确实选择运行的服务；用户主动停止后
-            // onDestroy 会将 shouldRun 清零，START_STICKY 返回的空 Intent 不会复活。
-            if (!Config.shouldRun(this)) {
-                stopSelf(startId);
-                return START_NOT_STICKY;
-            }
-            // Preference 在崩溃重启后保留，但旧 Linux 子进程已经随 app 进程退出。
-            running = false;
-            serverProcess = null;
-        } else if (ACTION_STOP.equals(intent.getAction())) {
-            Config.setShouldRun(this, false);
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        // Satisfy the FGS deadline even for stale/stop intents before rejecting them.
+        try { startForeground(NOTIF_GATEWAY, buildNotification()); }
+        catch (RuntimeException e) {
+            lastError = "无法进入前台服务：" + e.getClass().getSimpleName();
+            Config.prefs(this).edit().putBoolean(LAST_FAILURE, true).apply();
+            state = "error";
+            Config.prefs(this).edit().putBoolean(BREAKER, true).apply();
+            broadcastState();
             stopSelf(startId);
             return START_NOT_STICKY;
-        } else {
-            Config.setShouldRun(this, true);
         }
-        startForeground(NOTIF_GATEWAY, buildNotification());
-        if (serverProcess == null) {
-            boot();
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            requests.incrementAndGet();
+            Config.setShouldRun(this, false);
+            Config.prefs(this).edit().putBoolean(EXPLICIT_STOP, true).apply();
+            state = "stopped";
+            lastError = "";
+            cancelRuntime();
+            stopSelf(startId);
+            return START_NOT_STICKY;
         }
+        boolean stale = intent != null && intent.hasExtra(REQUEST)
+                && intent.getLongExtra(REQUEST, -1) != requests.get();
+        if (stale) {
+            if (!Config.shouldRun(this)) stopSelf(startId);
+            return Config.shouldRun(this) ? START_STICKY : START_NOT_STICKY;
+        }
+        if (!Config.shouldRun(this) || Config.prefs(this).getBoolean(BREAKER, false)) {
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        if (intent != null && ACTION_RESTART.equals(intent.getAction())) {
+            cancelRuntime();
+            state = "starting";
+            lastError = "";
+        }
+        if (!busy) { retry.reset(); boot(); }
         return START_STICKY;
     }
 
+    private boolean current(long generation) {
+        return lifetime.isCurrent(generation) && Config.shouldRun(this);
+    }
+
     private void boot() {
-        try {
-            NativeRuntime.ensureAssets(this);
-        } catch (Exception e) {
-            lastError = "解压原生组件失败：" + e.getMessage();
-            broadcastState();
-            stopSelf();
-            return;
-        }
-
-        try {
-            serverProcess = NativeRuntime.startServer(this);
-        } catch (Exception e) {
-            lastError = "启动网关进程失败：" + e.getMessage();
-            broadcastState();
-            stopSelf();
-            return;
-        }
-
+        if (destroyed || !Config.shouldRun(this)) return;
+        busy = true;
+        running = false;
+        state = retry.used() == 0 ? "starting" : "retrying";
+        long generation = lifetime.begin();
         acquireWakeLock();
+        broadcastState();
+        worker.execute(() -> runChild(generation));
+    }
 
-        new Thread(() -> {
-            boolean ok = NativeRuntime.waitHealthy(25000);
-            running = ok;
-            if (!ok) {
-                lastError = "网关 25 秒内未就绪，请查看日志";
+    private void runChild(long generation) {
+        Process child = null;
+        String failure = null;
+        try {
+            if (!current(generation)) return;
+            NativeRuntime.ensureAssets(this);
+            if (!current(generation)) return;
+            if (previousChild != null) {
+                NativeRuntime.killQuietly(previousChild);
+                if (NativeRuntime.isAlive(previousChild)) throw new IOException("旧网关尚未退出，禁止重叠启动");
+            }
+            if (!current(generation)) return;
+            // Fail safely rather than attaching to an unrelated or orphaned listener.
+            if (NativeRuntime.probeHealth(500)) throw new IOException("端口 3065 已被占用，请先停止旧网关");
+            child = NativeRuntime.startServer(this);
+            previousChild = child;
+            final Process ownedChild = child;
+            serverProcess = ownedChild;
+            if (!current(generation)) return;
+            boolean healthy = NativeRuntime.waitHealthy(ownedChild, 25000, () -> current(generation));
+            if (!healthy) {
+                failure = NativeRuntime.isAlive(ownedChild)
+                        ? "网关 25 秒内未就绪；请查看服务日志"
+                        : RetryBudget.exitDescription(NativeRuntime.exitCode(ownedChild));
             } else {
-                lastError = "";
+                main.post(() -> {
+                    if (!current(generation) || serverProcess != ownedChild || !NativeRuntime.isAlive(ownedChild)) return;
+                    running = true;
+                    state = "running";
+                    lastError = "";
+                    broadcastState();
+                    if (Config.tunnelWanted(this) && !"off".equals(Config.tunnelMode(this)))
+                        TunnelService.resumeIfWanted(this);
+                });
+                int code = NativeRuntime.waitForExit(ownedChild, () -> current(generation));
+                failure = RetryBudget.exitDescription(code);
             }
-            if (!ok) {
-                releaseWakeLock();
-                broadcastState();
-                stopSelf();
-                return;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            failure = "启动/监测网关失败：" + e.getClass().getSimpleName() + "：" + e.getMessage();
+        } finally {
+            // Always reap this exact child, never a mutable field belonging to a newer attempt.
+            NativeRuntime.killQuietly(child);
+            if (previousChild == child && !NativeRuntime.isAlive(child)) previousChild = null;
+            if (failure != null && current(generation)) {
+                String diagnostic = DiagnosticText.redact(failure);
+                NativeRuntime.appendLogLine(this, "[App] " + diagnostic);
+                main.post(() -> failed(generation, diagnostic));
             }
-            updateNotification();
+        }
+    }
+
+    private void failed(long generation, String diagnostic) {
+        if (!current(generation)) return;
+        serverProcess = null;
+        running = false;
+        TunnelService.pause(this);
+        releaseWakeLock();
+        long delay = retry.nextDelay();
+        if (delay < 0) {
+            busy = false;
+            state = "error";
+            lastError = diagnostic + "；自动恢复已达 4 次上限，请查看日志后手动重试";
+            Config.prefs(this).edit().putBoolean(LAST_FAILURE, true).apply();
+            Config.prefs(this).edit().putBoolean(BREAKER, true).apply();
             broadcastState();
-            // 就绪后按用户配置拉起公网隧道（可选）
-            if (ok && !"off".equals(Config.tunnelMode(this))) {
-                TunnelService.start(this);
-            }
-            // 进程意外退出时上报，不再自动重启（避免崩溃循环）
-            try {
-                int code = serverProcess.waitFor();
-                running = false;
-                // 退出码也写进 server.log：原生崩溃时子进程来不及写日志，
-                // 这一行是诊断页里唯一能看到的证据（139=段错误，134=主动中止，137=被系统杀掉）。
-                String hint = "";
-                if (code == 139) {
-                    hint = "，疑似原生崩溃（段错误）";
-                } else if (code == 134) {
-                    hint = "，疑似原生崩溃（主动中止）";
-                } else if (code == 137) {
-                    hint = "，可能被系统杀掉（内存不足）";
-                }
-                String msg = "网关进程已退出（code=" + code + hint + "）";
-                NativeRuntime.appendLogLine(GatewayService.this, "[App] " + msg);
-                lastError = msg;
-                releaseWakeLock();
-                updateNotification();
-                broadcastState();
-                stopSelf();
-            } catch (InterruptedException ignored) {
-            }
-        }, "a2a-watch").start();
+            stopForeground(true);
+            stopSelf();
+        } else {
+            state = "retrying";
+            lastError = diagnostic + "；" + (delay / 1000) + " 秒后重试（" + retry.used() + "/4）";
+            broadcastState();
+            main.postDelayed(() -> { if (current(generation)) boot(); }, delay);
+        }
     }
 
     private void acquireWakeLock() {
-        if (wakeLock != null && wakeLock.isHeld()) {
-            return;
-        }
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        if (pm == null) {
-            return;
-        }
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "agent2api:gateway");
-        wakeLock.setReferenceCounted(false);
-        wakeLock.acquire();
+        if (wakeLock != null && wakeLock.isHeld()) return;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "agent2api:gateway");
+                wakeLock.setReferenceCounted(false);
+                wakeLock.acquire();
+            }
+        } catch (RuntimeException e) { lastError = "无法获取唤醒锁；息屏运行可能受限"; }
     }
-
     private void releaseWakeLock() {
-        if (wakeLock != null && wakeLock.isHeld()) {
-            wakeLock.release();
-        }
+        try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); }
+        catch (RuntimeException ignored) { }
         wakeLock = null;
     }
-
-    @Override
-    public void onDestroy() {
-        NativeRuntime.killQuietly(serverProcess);
+    private void requestCancel() {
+        // Invalidate worker callbacks immediately, even before onDestroy is dispatched.
+        lifetime.cancel();
+        if (Looper.myLooper() == Looper.getMainLooper()) cancelRuntime();
+        else main.post(this::cancelRuntime);
+    }
+    private void cancelRuntime() {
+        lifetime.cancel();
+        main.removeCallbacksAndMessages(null);
+        Process child = serverProcess;
         serverProcess = null;
+        NativeRuntime.killAsync(child);
+        busy = false;
         running = false;
+        if (!"error".equals(state)) {
+            state = "stopped"; lastError = "";
+        } else {
+            Config.prefs(this).edit().putBoolean(LAST_FAILURE, true).apply();
+        }
         releaseWakeLock();
-        TunnelService.stop(this);
+        TunnelService.pause(this);
         broadcastState();
+    }
+    @Override public void onDestroy() {
+        destroyed = true;
+        if (instance == this) instance = null;
+        cancelRuntime();
+        // Do not interrupt/replace the serial lane: the next Service must await old-child reaping.
+        stopForeground(true);
         super.onDestroy();
     }
-
-    @Override
-    public IBinder onBind(Intent intent) {
-        return null;
+    @Override public IBinder onBind(Intent intent) { return null; }
+    private static void signal(Context context) {
+        Intent intent = new Intent(MainActivity.ACTION_STATE).setPackage(context.getPackageName());
+        context.sendBroadcast(intent);
     }
-
     private void broadcastState() {
-        Intent intent = new Intent(MainActivity.ACTION_STATE);
-        intent.setPackage(getPackageName());
-        sendBroadcast(intent);
-        // 通知栏也跟着刷新
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (nm != null && running) {
-            nm.notify(NOTIF_GATEWAY, buildNotification());
-        }
-    }
-
-    private void updateNotification() {
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (nm != null && running) {
-            nm.notify(NOTIF_GATEWAY, buildNotification());
-        }
+        signal(this);
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(NOTIF_GATEWAY, buildNotification());
+        } catch (RuntimeException ignored) { }
     }
 
     private void createChannel() {
@@ -237,9 +316,8 @@ public class GatewayService extends Service {
 
     private Notification buildNotification() {
         String mode = Config.exposeLan(this) ? "局域网" : "仅本机";
-        String text = running
-                ? "运行中 · " + mode + " · 端口 " + Config.PORT
-                : "启动中…";
+        String text = running ? "运行中 · " + mode + " · 端口 " + Config.PORT
+                : (lastError.isEmpty() ? "正在启动…" : lastError);
 
         Intent open = new Intent(this, MainActivity.class);
         int piFlag = PendingIntent.FLAG_UPDATE_CURRENT;

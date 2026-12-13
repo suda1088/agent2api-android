@@ -14,7 +14,6 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 原生二进制的安装与运行。
@@ -81,7 +80,9 @@ public final class NativeRuntime {
         }
 
         copyAssetTree(context, "ui", uiDir(context));
-
+        if (!new File(uiDir(context), "index.html").isFile()) {
+            throw new IOException("安装包缺少管理面板资源 ui/index.html");
+        }
         writeText(stamp, version);
     }
 
@@ -136,7 +137,7 @@ public final class NativeRuntime {
                 try (OutputStream out = new FileOutputStream(log, true)) {
                     String line;
                     while ((line = reader.readLine()) != null) {
-                        out.write((line + "\n").getBytes());
+                        out.write((DiagnosticText.redact(line) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     }
                 }
             } catch (IOException ignored) {
@@ -152,28 +153,69 @@ public final class NativeRuntime {
      */
     public static void appendLogLine(Context context, String line) {
         File log = logFile(context);
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            new Thread(() -> appendLogLine(context.getApplicationContext(), line), "a2a-event-log").start();
+            return;
+        }
         try (OutputStream out = new FileOutputStream(log, true)) {
             String time = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date());
-            out.write((time + " " + line + "\n").getBytes("UTF-8"));
+            out.write((time + " " + DiagnosticText.redact(line) + "\n").getBytes("UTF-8"));
         } catch (IOException ignored) {
         }
     }
 
-    /** 等 /health 就绪；超时返回 false。 */
-    public static boolean waitHealthy(long timeoutMs) {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < deadline) {
-            if (probeHealth(1200)) {
-                return true;
-            }
+    /** Probe only while this generation and this exact child are still alive. Worker only. */
+    public static boolean waitHealthy(Process child, long timeoutMs,
+                                      java.util.concurrent.Callable<Boolean> current) {
+        long deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs;
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
             try {
+                if (!current.call() || !isAlive(child)) return false;
+                if (probeHealth(1200)) return current.call() && isAlive(child);
                 Thread.sleep(300);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return false;
-            }
+            } catch (Exception e) { return false; }
         }
         return false;
+    }
+
+    /** Compatibility overload for non-service callers. Worker only. */
+    public static boolean waitHealthy(long timeoutMs) {
+        long end = android.os.SystemClock.elapsedRealtime() + timeoutMs;
+        while (android.os.SystemClock.elapsedRealtime() < end) {
+            if (probeHealth(1200)) return true;
+            try { Thread.sleep(300); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }
+        }
+        return false;
+    }
+    public static boolean isAlive(Process child) {
+        if (child == null) return false;
+        try { child.exitValue(); return false; }
+        catch (IllegalThreadStateException alive) { return true; }
+    }
+    /** Cancellable worker-side wait; cancellation is observed within one polling interval. */
+    public static int waitForExit(Process child, java.util.concurrent.Callable<Boolean> current)
+            throws InterruptedException {
+        while (isAlive(child)) {
+            try { if (!current.call()) return -1; }
+            catch (Exception e) { return -1; }
+            Thread.sleep(100);
+        }
+        return exitCode(child);
+    }
+
+    public static int exitCode(Process child) {
+        try { return child.exitValue(); }
+        catch (IllegalThreadStateException alive) { return -1; }
+    }
+    public static void killAsync(Process child) {
+        if (child == null) return;
+        Thread thread = new Thread(() -> killQuietly(child), "a2a-reap");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     public static boolean probeHealth(int timeoutMs) {
@@ -197,15 +239,27 @@ public final class NativeRuntime {
         if (process == null) {
             return;
         }
-        process.destroy();
+        // Defensively keep all future call sites off the Android main looper too.
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            killAsync(process);
+            return;
+        }
         try {
-            if (!process.waitFor(8, TimeUnit.SECONDS)) {
+            process.destroy();
+            long deadline = android.os.SystemClock.elapsedRealtime() + 8000;
+            while (isAlive(process) && android.os.SystemClock.elapsedRealtime() < deadline)
+                Thread.sleep(100);
+            if (isAlive(process) && android.os.Build.VERSION.SDK_INT >= 26) {
                 process.destroyForcibly();
+                long reapDeadline = android.os.SystemClock.elapsedRealtime() + 2000;
+                while (isAlive(process) && android.os.SystemClock.elapsedRealtime() < reapDeadline)
+                    Thread.sleep(50);
             }
         } catch (InterruptedException e) {
-            process.destroyForcibly();
+            if (android.os.Build.VERSION.SDK_INT >= 26) process.destroyForcibly();
+            else process.destroy();
             Thread.currentThread().interrupt();
-        }
+        } catch (RuntimeException ignored) { /* Already gone or OS denied signal. */ }
     }
 
     private static void copyAsset(Context context, String assetPath, File target, boolean executable) throws IOException {

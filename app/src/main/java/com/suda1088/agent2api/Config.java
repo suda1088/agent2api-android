@@ -93,6 +93,19 @@ public final class Config {
                 .apply();
     }
 
+    /** Save a confirmed mode/credential change atomically; null keeps an existing credential. */
+    public static void saveTunnel(Context context, String mode, String token) {
+        if (!"off".equals(mode) && !"quick".equals(mode) && !"token".equals(mode)) {
+            throw new IllegalArgumentException("Unknown tunnel mode");
+        }
+        SharedPreferences.Editor edit = prefs(context).edit()
+                .putString(KEY_TUNNEL, mode)
+                .putBoolean(KEY_TUNNEL_WANTED, !"off".equals(mode))
+                .remove(KEY_LAST_URL).remove(KEY_LAST_URL_AT);
+        if (token != null) edit.putString(KEY_TUNNEL_TOKEN, token);
+        edit.apply();
+    }
+
     /** 网关监听地址：仅本机回环，或全部网卡。 */
     public static String bindHost(Context context) {
         return exposeLan(context) ? "0.0.0.0" : "127.0.0.1";
