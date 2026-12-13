@@ -9,7 +9,7 @@ local.properties
 .gradle-cache/
 
 # 上游源码与界面（每次构建现场拉取）
-upstream/
+upstream/*
 !upstream/patches/
 # 构建期生成的原生库（stage-assets.sh 现场生成，不进仓库）
 app/src/main/jniLibs/
