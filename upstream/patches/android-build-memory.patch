@@ -1,0 +1,16 @@
+diff --git a/desktop-tauri/src-tauri/Cargo.toml b/desktop-tauri/src-tauri/Cargo.toml
+index 18e6187..950fa36 100644
+--- a/desktop-tauri/src-tauri/Cargo.toml
++++ b/desktop-tauri/src-tauri/Cargo.toml
+@@ -235,8 +235,8 @@ debug = false
+ 
+ [profile.release]
+ panic = "abort"
+-# 保持较优体积优化的同时放开并行编译与 ThinLTO，避免巨型单 crate 把单核和链接时间拖到数十分钟
+-codegen-units = 8
+-lto = "thin"
++# Constrained Android CI/container build override: avoid ThinLTO's high peak RAM.
++codegen-units = 16
++lto = false
+ opt-level = "s"
+ strip = true
