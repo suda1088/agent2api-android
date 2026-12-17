@@ -158,9 +158,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG=v3.6.9-android-20261217-redesign
+          TAG=v3.6.9-android-20261218
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" delivery/* --clobber
           else
-            gh release create "$TAG" delivery/* --title "v3.6.9 (Android redesign 2026-12-17)" --notes "Debug APK from the 2026-12-17 redesign build (commit $GITHUB_SHA). Debug build: uninstall any previous version before installing, the debug signature changes per run." --target "$GITHUB_SHA"
+            gh release create "$TAG" delivery/* --title "v3.6.9 (Android plugin guard 2026-12-18)" --notes "Debug APK from the 2026-12-18 plugin-install guard build (commit $GITHUB_SHA). Debug build: uninstall any previous version before installing, the debug signature changes per run." --target "$GITHUB_SHA"
           fi
