@@ -41,15 +41,6 @@
                 android:value="本地 AI 网关服务器，用户主动开启后提供 HTTP API 服务" />
         </service>
 
-        <service
-            android:name=".TunnelService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="用户主动开启时维持 Cloudflare 公网隧道" />
-        </service>
-
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
