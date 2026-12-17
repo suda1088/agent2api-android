@@ -1,5 +1,8 @@
 package com.suda1088.agent2api;
 
+import android.app.Dialog;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -26,9 +29,9 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.widget.ScrollView;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.ViewCompat;
@@ -38,7 +41,6 @@ import androidx.core.content.ContextCompat;
 
 import com.example.liquidglass.LiquidGlassView;
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 
@@ -87,6 +89,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView versionView;
     private long lastPanelProbeMs;
     private boolean activityVisible;
+    private Dialog activeDialog;
 
     private boolean bindUi = false;
     private boolean receiverRegistered;
@@ -165,12 +168,9 @@ public class MainActivity extends AppCompatActivity {
         refresh();
     }
 
-    /** Only the compact brand/hero surfaces use glass; the detailed controls are ordinary cards. */
+    /** Keep the renderer limited to the single gateway hero surface. */
     private void enableGlass() {
-        int[] glassIds = {
-                R.id.glassHeader, R.id.glassStatus, R.id.glassLan,
-                R.id.glassKeepalive, R.id.glassDiag,
-        };
+        int[] glassIds = { R.id.glassStatus };
         for (int id : glassIds) {
             View surface = findViewById(id);
             if (surface instanceof LiquidGlassView) {
@@ -245,16 +245,15 @@ public class MainActivity extends AppCompatActivity {
             bindUi = true;
             swLan.setChecked(Config.exposeLan(this));
             bindUi = false;
-            new MaterialAlertDialogBuilder(this)
-                .setTitle(checked ? "允许局域网访问？" : "改为仅本机访问？")
-                .setMessage((checked ? "同一网络的设备将可以连接手机网关。请先设好管理员和强密码，仅在可信网络使用。" : "其他设备将无法通过手机 IP 访问网关。")
-                    + (GatewayService.isRunning() ? "\n\n应用设置会重启网关，中断正在进行的请求。" : "\n\n下次启动网关时生效。"))
-                .setPositiveButton("应用", (d,w) -> {
+            showAppDialog(checked ? "允许局域网访问" : "改为仅本机访问",
+                (checked ? "同一网络中的设备将可以连接手机网关。请先设好管理员和强密码，仅在可信网络使用。" : "其他设备将无法通过手机 IP 访问网关。")
+                    + (GatewayService.isRunning() ? "\n\n应用设置会重启网关，并中断正在进行的请求。" : "\n\n新设置会在下次启动网关时生效。"),
+                "取消", null, "应用设置", () -> {
                     Config.setExposeLan(this, checked);
                     bindUi = true; swLan.setChecked(checked); bindUi = false;
                     if (GatewayService.isRunning() || "starting".equals(GatewayService.state()) || "retrying".equals(GatewayService.state())) GatewayService.restart(this);
                     refresh();
-                }).setNegativeButton("取消", null).show();
+                }, checked);
         });
         swAutostart.setOnCheckedChangeListener((button, checked) -> {
             if (!bindUi) {
@@ -264,11 +263,19 @@ public class MainActivity extends AppCompatActivity {
         });
         findViewById(R.id.btnBattery).setOnClickListener(v -> requestIgnoreBatteryOptimization());
         findViewById(R.id.btnLogs).setOnClickListener(v -> showLogs());
-        findViewById(R.id.btnMore).setOnClickListener(v -> {
+        View headerMore = findViewById(R.id.btnHeaderMore);
+        if (headerMore != null) headerMore.setOnClickListener(v -> {
             androidx.appcompat.widget.PopupMenu more = new androidx.appcompat.widget.PopupMenu(this, v);
             onCreateOptionsMenu(more.getMenu());
             more.setOnMenuItemClickListener(this::onOptionsItemSelected);
             more.show();
+        });
+        View settingsMore = findViewById(R.id.btnMore);
+        if (settingsMore != null) settingsMore.setOnClickListener(v -> {
+            boolean reduced = !Config.prefs(this).getBoolean("reduced_effects", false);
+            Config.prefs(this).edit().putBoolean("reduced_effects", reduced).apply();
+            toast(reduced ? "已切换为简化视觉效果" : "已恢复玻璃主状态效果");
+            recreate();
         });
         findViewById(R.id.btnCopyHome).setOnClickListener(v -> {
             copyToClipboard(NativeRuntime.homeDir(this).getAbsolutePath());
@@ -357,7 +364,7 @@ public class MainActivity extends AppCompatActivity {
         boolean busy = "starting".equals(state) || "retrying".equals(state);
         boolean error = "error".equals(state) || "failed".equals(state);
         statusDot.setBackgroundResource(running ? R.drawable.dot_on : error ? R.drawable.dot_err : R.drawable.dot_off);
-        statusText.setText(running ? "网关已就绪" : "starting".equals(state) ? "正在启动网关" : "retrying".equals(state) ? "正在恢复连接" : error ? "启动需要处理" : "网关已停止");
+        statusText.setText(running ? "网关运行中" : "starting".equals(state) ? "正在启动" : "retrying".equals(state) ? "正在恢复" : error ? "需要处理" : "已停止");
         String detail = GatewayService.lastError();
         statusDetail.setText(detail.isEmpty() ? (running ? "本机服务在线 · 可打开管理面板" : busy ? "正在检查本机服务，请稍候；你可以随时停止。" : "点击启动，让手机成为你的 AI 网关。") : detail);
         if ("retrying".equals(state)) {
@@ -369,6 +376,8 @@ public class MainActivity extends AppCompatActivity {
         btnToggle.setText(running || busy ? "停止网关" : error ? "重新尝试" : "启动网关");
         btnOpenApp.setEnabled(running);
         btnOpenBrowser.setEnabled(running);
+        btnOpenApp.setAlpha(running ? 1f : 0.55f);
+        btnOpenBrowser.setAlpha(running ? 1f : 0.55f);
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
         urlLocal.setText(NetInfo.localUrl());
         urlApi.setText(NetInfo.localUrl() + "/v1");
@@ -461,12 +470,9 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         getPreferences(MODE_PRIVATE).edit().putBoolean("setupTipShown", true).apply();
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("欢迎使用 Agent2API")
-                .setMessage("这个应用会在本机运行 AI 网关。打开管理面板后，首次使用需要先创建管理员账号（密码至少 8 位）。\n\n默认只允许本机访问；局域网入口需要你在设置中主动开启。服务启动后可随时从首页停止。")
-                .setNegativeButton("稍后", null)
-                .setPositiveButton("打开管理面板", (dialog, which) -> openPanel(true))
-                .show();
+        showAppDialog("欢迎使用 Agent2API",
+                "网关已经在手机本机启动。首次使用请打开管理面板并创建管理员账号（密码至少 8 位）。\n\n默认仅本机可访问；局域网访问需你在设置中主动开启。",
+                "稍后", null, "打开管理面板", () -> openPanel(true), false);
     }
 
     /**
@@ -491,10 +497,8 @@ public class MainActivity extends AppCompatActivity {
                 try {
                     webView = new WebView(this);
                 } catch (RuntimeException | LinkageError failure) {
-                    new MaterialAlertDialogBuilder(this).setTitle("系统 WebView 不可用")
-                        .setMessage("可更新 Android System WebView，或改用浏览器打开；网关会继续运行。")
-                        .setPositiveButton("浏览器打开", (d,w) -> openPanel(false))
-                        .setNegativeButton("关闭", null).show();
+                    showAppDialog("内嵌面板不可用", "可更新 Android System WebView，或改用系统浏览器打开。网关服务会继续运行。",
+                        "关闭", null, "浏览器打开", () -> openPanel(false), false);
                     return;
                 }
                 WebSettings s = webView.getSettings();
@@ -506,7 +510,38 @@ public class MainActivity extends AppCompatActivity {
                 s.setMediaPlaybackRequiresUserGesture(true);
                 s.setLoadWithOverviewMode(true);
                 s.setUseWideViewPort(true);
-                webView.setWebChromeClient(new WebChromeClient());
+                webView.getSettings().setSupportMultipleWindows(true);
+                webView.setWebChromeClient(new WebChromeClient() {
+                    @Override public boolean onCreateWindow(WebView view, boolean isDialog,
+                                                            boolean isUserGesture, android.os.Message resultMsg) {
+                        // The upstream account-login UI intentionally uses window.open().
+                        // Android WebView drops that popup unless the host supplies a target;
+                        // send the authorized page to the system browser instead.
+                        if (!isUserGesture) return false;
+                        WebView popup = new WebView(MainActivity.this);
+                        popup.getSettings().setJavaScriptEnabled(true);
+                        popup.setWebViewClient(new WebViewClient() {
+                            @Override public boolean shouldOverrideUrlLoading(WebView child, WebResourceRequest request) {
+                                Uri target = request.getUrl();
+                                if ("https".equals(target.getScheme()) || "http".equals(target.getScheme())) {
+                                    openExternal(target);
+                                }
+                                child.stopLoading();
+                                child.destroy();
+                                return true;
+                            }
+                            @Override public boolean shouldOverrideUrlLoading(WebView child, String url) {
+                                Uri target = Uri.parse(url);
+                                if ("https".equals(target.getScheme()) || "http".equals(target.getScheme())) openExternal(target);
+                                child.stopLoading(); child.destroy(); return true;
+                            }
+                        });
+                        WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                        transport.setWebView(popup);
+                        resultMsg.sendToTarget();
+                        return true;
+                    }
+                });
                 webView.setWebViewClient(new WebViewClient() {
                     @Override public void onPageStarted(WebView view, String target, android.graphics.Bitmap icon) {
                         panelPageFailed = false;
@@ -555,10 +590,12 @@ public class MainActivity extends AppCompatActivity {
     private void panelLoadFailed() {
         if (panelPageFailed || !activityVisible || !alive()) return;
         panelPageFailed = true;
-        new MaterialAlertDialogBuilder(this).setTitle("管理面板暂时不可用")
-            .setMessage("这不一定是网关崩溃。可重试页面，或返回控制台查看状态与日志。")
-            .setPositiveButton("重试", (d,w) -> { if (webView != null) webView.reload(); })
-            .setNegativeButton("返回控制台", (d,w) -> showPanel(false, null)).show();
+        String gatewayState = GatewayService.state();
+        String diagnostic = GatewayService.lastError();
+        String detail = "这可能只是面板请求失败，不一定代表网关进程已退出。当前服务状态：" + gatewayState
+                + (diagnostic.isEmpty() ? "。" : "。\n\n最近状态：" + diagnostic);
+        showAppDialog("管理面板连接中断", detail, "返回控制台", () -> showPanel(false, null),
+                "重试页面", () -> { if (webView != null) webView.reload(); }, false);
     }
 
     private void openExternal(Uri uri) {
@@ -597,15 +634,7 @@ public class MainActivity extends AppCompatActivity {
                     String safe = DiagnosticText.redact(text);
                     postUi(() -> {
                         if (!activityVisible) return;
-                        TextView content = new TextView(this);
-                        int pad = (int)(20 * getResources().getDisplayMetrics().density);
-                        content.setPadding(pad,pad,pad,pad);
-                        content.setTextSize(12); content.setTextIsSelectable(true); content.setText(safe);
-                        ScrollView scroll = new ScrollView(this); scroll.addView(content);
-                        new MaterialAlertDialogBuilder(this).setTitle("网关日志 · 最近 200 行")
-                            .setView(scroll).setPositiveButton("复制已脱敏日志", (d,w) -> {
-                                copyToClipboard(safe); toast("已做常见凭据脱敏，分享前请再次检查");
-                            }).setNegativeButton("关闭", null).show();
+                        showLogsSheet(safe);
                     });
                 });
     }
@@ -618,6 +647,7 @@ public class MainActivity extends AppCompatActivity {
     @Override protected void onDestroy() {
         uiHandler.removeCallbacksAndMessages(null);
         io.shutdownNow();
+        if (activeDialog != null && activeDialog.isShowing()) activeDialog.dismiss();
         if (webView != null) {
             webContainer.removeView(webView); webView.destroy(); webView = null;
         }
@@ -631,16 +661,12 @@ public class MainActivity extends AppCompatActivity {
                 != android.content.pm.PackageManager.PERMISSION_GRANTED
                 && GatewayService.isRunning()
                 && !getPreferences(MODE_PRIVATE).getBoolean("notificationPermissionAsked", false)) {
-            new MaterialAlertDialogBuilder(this)
-                    .setTitle("允许运行通知？")
-                    .setMessage("网关在后台运行时需要显示前台服务通知。允许通知可查看服务状态并从系统通知栏管理它；拒绝后系统仍可能限制后台运行。")
-                    .setNegativeButton("暂不", (dialog, which) -> getPreferences(MODE_PRIVATE)
-                            .edit().putBoolean("notificationPermissionAsked", true).apply())
-                    .setPositiveButton("继续", (dialog, which) -> {
+            showAppDialog("允许运行通知", "网关在后台运行时需要显示前台服务通知。允许后可查看运行状态并从通知栏管理；拒绝后系统仍可能限制后台运行。",
+                    "暂不", () -> getPreferences(MODE_PRIVATE).edit().putBoolean("notificationPermissionAsked", true).apply(),
+                    "继续", () -> {
                         getPreferences(MODE_PRIVATE).edit().putBoolean("notificationPermissionAsked", true).apply();
                         requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 11);
-                    })
-                    .show();
+                    }, false);
         }
     }
 
@@ -655,11 +681,197 @@ public class MainActivity extends AppCompatActivity {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 
+    /** App-owned rounded dialog surface; avoids the stock Material title/button template. */
+    private Dialog showAppDialog(String title, String message, String secondary, Runnable onSecondary,
+                                String primary, Runnable onPrimary, boolean danger) {
+        Dialog dialog = new Dialog(this);
+        activeDialog = dialog;
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(22), dp(8), dp(22), dp(18));
+        GradientDrawable sheet = new GradientDrawable();
+        sheet.setColor(getColor(R.color.a2a_surface));
+        sheet.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
+        sheet.setStroke(dp(1), getColor(R.color.a2a_outline));
+        root.setBackground(sheet);
+
+        TextView handle = new TextView(this);
+        handle.setText("──────");
+        handle.setGravity(android.view.Gravity.CENTER);
+        handle.setTextColor(getColor(R.color.a2a_outline));
+        root.addView(handle, new LinearLayout.LayoutParams(-1, dp(22)));
+
+        TextView eyebrow = new TextView(this);
+        eyebrow.setText(danger ? "需要确认" : "AGENT2API  ·  本地控制台");
+        eyebrow.setTextSize(12);
+        eyebrow.setLetterSpacing(0.04f);
+        eyebrow.setTextColor(getColor(danger ? R.color.a2a_error : R.color.a2a_primary));
+        root.addView(eyebrow, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextSize(20);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        heading.setTextColor(getColor(R.color.a2a_text));
+        LinearLayout.LayoutParams headingLp = new LinearLayout.LayoutParams(-1, -2);
+        headingLp.topMargin = dp(8);
+        root.addView(heading, headingLp);
+
+        if (message != null && !message.isEmpty()) {
+            TextView body = new TextView(this);
+            body.setText(message);
+            body.setTextSize(14);
+            body.setLineSpacing(dp(3), 1f);
+            body.setTextColor(getColor(R.color.a2a_text_secondary));
+            body.setTextIsSelectable(false);
+            LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(-1, -2);
+            bodyLp.topMargin = dp(10);
+            root.addView(body, bodyLp);
+        }
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(-1, -2);
+        actionsLp.topMargin = dp(20);
+        root.addView(actions, actionsLp);
+        if (secondary != null) {
+            MaterialButton cancel = new MaterialButton(this, null,
+                    com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            cancel.setText(secondary);
+            cancel.setTransformationMethod(null);
+            cancel.setMinHeight(dp(48));
+            cancel.setOnClickListener(v -> {
+                dialog.dismiss();
+                if (onSecondary != null) onSecondary.run();
+            });
+            actions.addView(cancel, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        if (primary != null) {
+            MaterialButton confirm = new MaterialButton(this);
+            confirm.setText(primary);
+            confirm.setTransformationMethod(null);
+            confirm.setMinHeight(dp(48));
+            confirm.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    getColor(danger ? R.color.a2a_error : R.color.a2a_primary)));
+            confirm.setOnClickListener(v -> {
+                dialog.dismiss();
+                if (onPrimary != null) onPrimary.run();
+            });
+            LinearLayout.LayoutParams confirmLp = new LinearLayout.LayoutParams(0, -2, 1f);
+            if (secondary != null) confirmLp.setMarginStart(dp(8));
+            actions.addView(confirm, confirmLp);
+        }
+
+        dialog.setContentView(root);
+        dialog.setCanceledOnTouchOutside(secondary != null);
+        dialog.setOnDismissListener(d -> { if (activeDialog == dialog) activeDialog = null; });
+        dialog.show();
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.view.WindowManager.LayoutParams attrs = window.getAttributes();
+            attrs.width = android.view.WindowManager.LayoutParams.MATCH_PARENT;
+            attrs.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+            attrs.gravity = android.view.Gravity.BOTTOM;
+            attrs.dimAmount = 0.32f;
+            window.setAttributes(attrs);
+        }
+        return dialog;
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void showLogsSheet(String safeText) {
+        Dialog dialog = new Dialog(this);
+        activeDialog = dialog;
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(16), dp(20), dp(16));
+        GradientDrawable sheet = new GradientDrawable();
+        sheet.setColor(getColor(R.color.a2a_surface));
+        sheet.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
+        sheet.setStroke(dp(1), getColor(R.color.a2a_outline));
+        content.setBackground(sheet);
+        TextView handle = new TextView(this);
+        handle.setText("━━━━━━━━");
+        handle.setGravity(android.view.Gravity.CENTER);
+        handle.setTextColor(getColor(R.color.a2a_outline));
+        content.addView(handle, new LinearLayout.LayoutParams(-1, dp(22)));
+        TextView title = new TextView(this);
+        title.setText("运行诊断 · 最近 200 行");
+        title.setTextSize(18);
+        title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        title.setTextColor(getColor(R.color.a2a_text));
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, -2);
+        titleLp.topMargin = dp(8);
+        content.addView(title, titleLp);
+        TextView note = new TextView(this);
+        note.setText("日志已做常见凭据脱敏；分享前请再次检查。" );
+        note.setTextSize(12);
+        note.setTextColor(getColor(R.color.a2a_text_secondary));
+        LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(-1, -2);
+        noteLp.topMargin = dp(4);
+        content.addView(note, noteLp);
+        TextView log = new TextView(this);
+        log.setText(safeText);
+        log.setTextSize(12);
+        log.setTextIsSelectable(true);
+        log.setTextColor(getColor(R.color.a2a_text));
+        log.setTypeface(android.graphics.Typeface.MONOSPACE);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setBackgroundResource(R.drawable.bg_section);
+        scroll.addView(log, new ScrollView.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        scrollLp.topMargin = dp(14);
+        content.addView(scroll, scrollLp);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(-1, -2);
+        actionsLp.topMargin = dp(12);
+        content.addView(actions, actionsLp);
+        MaterialButton close = new MaterialButton(this);
+        close.setText("关闭");
+        close.setTransformationMethod(null);
+        close.setOnClickListener(v -> dialog.dismiss());
+        actions.addView(close, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        MaterialButton copy = new MaterialButton(this);
+        copy.setText("复制脱敏日志");
+        copy.setTransformationMethod(null);
+        copy.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(R.color.a2a_primary)));
+        copy.setTextColor(Color.WHITE);
+        copy.setOnClickListener(v -> {
+            copyToClipboard(safeText);
+            toast("已复制；分享前请再次检查");
+        });
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        copyLp.setMarginStart(dp(8));
+        actions.addView(copy, copyLp);
+        dialog.setContentView(content);
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.setOnDismissListener(d -> { if (activeDialog == dialog) activeDialog = null; });
+        dialog.show();
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            android.view.WindowManager.LayoutParams attrs = window.getAttributes();
+            attrs.width = android.view.WindowManager.LayoutParams.MATCH_PARENT;
+            attrs.height = Math.min(getResources().getDisplayMetrics().heightPixels - dp(48), dp(680));
+            attrs.gravity = android.view.Gravity.BOTTOM;
+            attrs.dimAmount = 0.42f;
+            window.setAttributes(attrs);
+        }
+    }
+
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         menu.add(0, 1, 0, "停止并退出");
-        menu.add(0, 2, 1, "简化视觉效果")
-            .setCheckable(true).setChecked(Config.prefs(this).getBoolean("reduced_effects", false));
+        menu.add(0, 2, 1, Config.prefs(this).getBoolean("reduced_effects", false)
+                ? "恢复主状态玻璃效果" : "简化视觉效果");
         return true;
     }
 
@@ -679,10 +891,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void confirmStopAndExit() {
-        new MaterialAlertDialogBuilder(this).setTitle("停止服务并退出？")
-                .setMessage("这会中断正在进行的网关请求。只想离开应用时，直接返回桌面即可。")
-                .setNegativeButton("继续运行", null)
-                .setPositiveButton("停止并退出", (d, w) -> { GatewayService.stop(this); finish(); })
-                .show();
+        showAppDialog("停止网关并退出？", "这会立即中断正在进行的网关请求。若只是暂时离开应用，请返回桌面，网关会继续运行。",
+                "继续运行", null, "停止并退出", () -> { GatewayService.stop(this); finish(); }, true);
     }
 }
