@@ -1,75 +1,37 @@
-# Android console UI refactor
+# Android local gateway console — complete visual system
 
-## Direction
+## Intent
 
-A calm **aurora / clear glass local console**, not six equally loud frosted cards. Mint-tinted controls, dark teal text, a quiet lilac/green backdrop, restrained specular edges. No emoji icons, full-screen WebView glass capture or sensor-driven highlights.
+为运行在手机上的 AI 网关打造安静、清晰的原生控制台。 The interface is not a miniature desktop dashboard and should not be a stack of generic rounded cards. It prioritizes service health, a single next action, and copyable endpoints. The upstream management UI remains an isolated WebView/browser destination.
 
-Hierarchy:
+## Design tokens
 
-1. Compact identity glass surface.
-2. Gateway hero: label → large real status → separate status detail → primary **打开管理面板** → secondary start/stop → browser action.
-3. Always-discoverable local connection addresses with configured-versus-live state. Addresses are tactile 48dp-minimum surfaces; unavailable/history placeholders must not be copyable.
-4. Two-item persistent bottom navigation: **首页 / 设置**. Settings is a separate destination, not an accordion; its sections are network, background behavior, diagnostics, app appearance/exit.
-5. Settings-only destructive exit action, guarded by an app-styled confirmation dialog.
+- Canvas: warm mist `#F0F5F3`; the aurora is a low-contrast texture at 20% alpha, never the foreground.
+- Primary: deep teal `#176C65`; ink `#172E30`; secondary `#4C6266`; divider `#CCDAD6`; status error `#AA3944`.
+- Typography: Inter. Meta labels 12sp with restrained tracking, body 14sp, section headings 17–18sp, gateway state 30sp.
+- Elevation: one gateway hero, otherwise flat canvas and separators. No glass on brand row, address rows, or settings. Reduced-effects layout retains the same hierarchy.
+- Shape: 14dp controls, 20dp utility surfaces, 30dp hero and top-only rounded modal sheets. Avoid excessive pills and card-in-card nesting.
+- Rhythm: 4/8/12/16/24/32dp spacing; 22dp page gutter; touch targets at least 48dp.
 
-Only `glassHeader` and `glassStatus` instantiate `LiquidGlassView`; other sections use lightweight rounded drawable surfaces. Existing library attributes only: adaptiveTint, backdropSourceId, bevelWidth, cornerRadius, dispersionStrength, glassMaterial, glassTint, glassTintStrength, refractionHeight, sensorHighlight. Both strong surfaces explicitly sample the backdrop with sensorHighlight=false. Java may disable dynamic sampling using the existing supported API. No visual performance or real-device rendering claims have been made.
+## Home hierarchy
 
-## Required MainActivity integration
+1. Compact brand row: app icon + “本地 AI 网关” + version + overflow.
+2. Hero: 状态标签“网关状态”, concise state and detail, one start/stop/retry primary action, then panel entry. No unrelated controls in the hero.
+3. Connection addresses: two flat rows labelled 本机 / API · /v1. Tap copies. LAN appears only when configured; unavailable addresses cannot be copied.
+4. Persistent two-destination Home/Settings navigation.
 
-- Bottom navigation switches `homeContent` and `settingsContent` (settings initially GONE). Preserve the selected page on recreation and expose selected-state semantics.
-- `tvStatusDetail` receives startup / retry / failure reasons instead of overflowing a headline. Local address state is explicit and never inferred from a historical public URL.
-- `tvBatteryState` receives actual OS optimization status on resume.
-- `btnClosePanel` returns from the WebView. Show/hide `webToolbar` along with `webContainer`; it is a sibling above the WebView container, so adding a MATCH_PARENT WebView cannot cover it. Container has a 64dp top padding reserved for that toolbar; do not inset a second time in Java. Its title alone is single-line ellipsized; essential status/configuration text is not.
-- Keep `panel` as LinearLayout and `webContainer` as FrameLayout. Both are in exactly the original conceptual layers (console vs full-screen panel).
-- `glassHeader`, `glassStatus`, `glassLan`, `glassKeepalive`, and `glassDiag` are the active renderer surfaces. `enableGlass()` uses `View` plus `instanceof LiquidGlassView` before casting, so the reduced-effects fallback can safely use ordinary layouts.
+## Settings hierarchy
 
-## Fallback
+A dedicated screen with title/subtitle and uppercase group labels: 网络、后台运行、运行诊断、应用. Settings use dividers and compact rows, not separate translucent cards. Explain consequences below the relevant switch; diagnostics actions are visually distinct from preferences.
 
-`activity_main_fallback.xml` has the same IDs and structure but replaces the two custom glass views with FrameLayout and drops library-specific attributes. It intentionally uses a high-opacity white surface and border for legibility rather than pretending drawable translucency is true refraction.
+## Dialogs and sheets
 
-MainActivity may select it if an explicit reduced-effects preference is enabled, or catch custom-layout inflation failure and retry fallback. No resource alone can catch GPU/driver failures after inflation: persistent reduced-effects selection and real device testing remain integration work. The fallback avoids instantiating the glass library entirely, but still relies on the project's Material dependencies.
+All native modal surfaces are app-owned bottom sheets with a grab handle, clear title, short readable body and explicit actions. Destructive operations use danger color; the secondary action has lower visual weight. Long logs use a taller dedicated sheet with selectable monospace text and a persistent copy action. Dialogs account for gesture navigation, IME, screen width, large text and focus restoration.
 
-## Layout and accessibility
+## Login/error behavior
 
-- Entire active page, including header and hero, scrolls together. The previous fixed hero could consume the whole viewport when font size increased.
-- Main actions and configuration controls use **minHeight 48–56dp + wrap_content**, not fixed 48dp heights. No two text buttons fight over half the screen width.
-- Status text uses polite accessibility live regions; state is never only a colored dot.
-- Token has an explicit labelFor. Decorative backdrop/dot excluded from accessibility. The WebView has an explicit visible return action.
-- Themes specify light system icons with consistent surface colors. **Both layouts omit fitsSystemWindows**: MainActivity exclusively owns WindowCompat/WindowInsets handling on its content view, including Android 15 edge-to-edge and IME. Do not add resource-level system inset padding. The webContainer 64dp top padding is only its own toolbar reservation, not a status-bar/IME inset.
-- Follow-up compacting reduced header padding to 18dp horizontal / 14dp vertical, title to 24sp, version gap to 5dp, hero padding to 18dp and main-action top gap to 12dp. This reduces first-screen overhead without fixed-height content; actual 390×844 button visibility and enlarged-font layout still need device verification.
-- Keep all text content at least 12sp, key body 14sp, labels concise and non-ellipsized. Main status 28sp with unrestricted lines; detailed errors belong in the detail text.
+The account UI may open an OAuth browser page through `window.open()`. Android WebView provides a user-gesture popup bridge and passes HTTP(S) authorization pages to the system browser. WebView load failures display gateway state plus the service diagnostic. This source-level behavior still requires physical-device validation of WorkBuddy's exact callback/polling flow.
 
-## Validation performed
+## Fallback and acceptance
 
-- Parsed all resource XML files using Python ElementTree.
-- Checked all required new IDs, duplicate ID absence in main layout, original panel/container types and two real glass views / zero in fallback.
-- Existing non-network-switch view IDs are retained.
-- No SDK build, emulator screenshots, hardware shader test, TalkBack navigation or font-scale visual verification was available in this resource-only task. AAPT/Android compile and real 320dp/360dp/landscape/200% font testing are still required by the integrating agent.
-
-## Files
-
-- `res/layout/activity_main.xml`, `activity_main_fallback.xml`
-- `res/values/colors.xml`, `themes.xml`
-- New drawables: bg_console, bg_glass_fallback, bg_section, bg_address, bg_badge, ic_arrow_forward, ic_back, ic_tune
-- Updated drawable: bg_input
-
-No Java, build configuration or Manifest changes were made by this resource task.
-## Integration follow-up
-
-- MainActivity now exposes a small “外观与退出选项” menu with persistent reduced-effects fallback and a separately confirmed stop+exit action. It no longer kills services just because Activity is recreated.
-- First-run service auto-start preserves the original behavior but writes its one-time marker only after foreground start is accepted. Explicit user Stop is separately persisted and blocks silent relaunch; system/app startup failure remains retryable.
-- Diagnostics read only a bounded log tail off the UI thread and redact common bearer/API tokens and cookies. This is best-effort: review before sharing.
-- Lint review fixed the unexported dynamic receiver flag for API 26+ and moved the API-27 light navigation-bar flag into `values-v27`. Remaining warnings include the existing cleartext/user-CA network policy required by the local HTTP gateway, JavaScript in the trusted local panel, unencrypted token preferences, dependency update notices, and existing WakeLock/backup policy; inspect `BUILD-REPORT.md` before release.
-
-
-## Product refactor update — 2026-12-14
-
-- Main screen now contains only gateway hero, connection cards and a persistent two-destination `首页 / 设置` navigation. Settings is no longer an accordion attached to the home page. Both Material-glass and reduced-effects fallback layouts share the same 49-ID contract.
-- The destructive “停止服务并退出” action lives in Settings (not the always-visible navigation) and is protected by an app-styled Material 3 confirmation dialog.
-- All MaterialAlertDialogBuilder instances inherit the app theme and a custom 28dp rounded Material surface. Android notification permission is requested only after an app-styled rationale and is not prompted again after dismissal.
-- Added a separate clickable API `/v1` address. Gateway retries expose concise attempt/time text while the detail card retains the diagnostic cause. LAN state distinguishes configured vs currently available.
-- The Android WebView Back action goes back in page history before leaving the panel. The standalone official mobile web panel remains excluded from APK assets; it is deliberately not merged into the Android console.
-- Removed the stale auto-update checker that pointed at a different repository and expected releases this Debug-only workflow does not create.
-- Static dual-layout contract check added at `tests/ui/layout_contract.py`.
-- Last validation: `python3 tests/ui/layout_contract.py` PASS; `sh tests/runtime/run.sh` PASS (49); `:app:processDebugResources`, `:app:compileDebugJavaWithJavac`, and `:app:lintDebug` PASS, 0 errors / 126 warnings.
-- No APK/native gateway build or real-device screenshot test. App still opens the upstream desktop management page; it was not redesigned. Encrypted token migration, backup policy and real native crash diagnosis remain unfinished.
+The main and fallback XML layouts share identical unique IDs; only the gateway hero renderer differs. Contract tests assert one glass hero, flat brand/settings, icon navigation, custom sheets and popup handling. Build success does not establish visual quality. Before calling the redesign accepted, inspect phone screenshots at 320/360/390dp, 200% font scale, landscape, keyboard/IME, gesture navigation, light/dark system bars and TalkBack; exercise WorkBuddy browser login end-to-end.
