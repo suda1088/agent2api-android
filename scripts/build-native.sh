@@ -95,6 +95,18 @@ for PATCH in "$ROOT/upstream/patches/"*.patch; do
   fi
 done
 
+# This is a critical Android stability guard: plugin install/activation starts
+# the Wasmtime engine. Never build a gateway that can fall back to native JIT
+# under Android's restricted executable-memory/membarrier environment.
+COMPAT="$SRC/server/src/server/core/plugin_host/wasm/compilation.rs"
+if ! grep -Fq 'if cfg!(target_os = "android") {' "$COMPAT" \
+  || ! grep -Fq 'apply_pulley_target(config)?;' "$COMPAT" \
+  || ! grep -Fq 'Android 环境：Wasm 引擎使用解释执行兼容模式' "$COMPAT"; then
+  echo "错误：Android Wasm Pulley 兼容保护缺失；拒绝构建可能触发原生 JIT 崩溃的网关" >&2
+  exit 1
+fi
+echo "✓ Android Wasm Pulley 兼容保护已确认"
+
 # 只编 headless 服务端；桌面壳不进入 Android 构建。
 # 注意：不加 --locked。rquickjs-bindgen 补丁给依赖图新增了 bindgen 等
 # crate，Cargo.lock 必须在构建时更新；cargo 会保留其余已锁定版本。
