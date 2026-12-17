@@ -1,6 +1,6 @@
 name: Android Debug APK
 
-# Test delivery only: never publish a Release or commit to the repository.
+# Debug build; publishes the APK to a GitHub Release so it can be downloaded directly.
 on:
   workflow_dispatch:
   push:
@@ -8,7 +8,7 @@ on:
   pull_request:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-debug-${{ github.ref }}
@@ -58,12 +58,11 @@ jobs:
           ./scripts/fetch-upstream.sh "$(tr -d '[:space:]' < UPSTREAM_VERSION)"
           git -C upstream/Agent2API rev-parse HEAD
           ./scripts/build-native.sh
-          ./scripts/download-cloudflared.sh
       - name: Verify Android ELF binaries
         shell: bash
         run: |
           set -euo pipefail
-          for bin in build/native/arm64-v8a/agent2api-server build/native/arm64-v8a/cloudflared; do
+          for bin in build/native/arm64-v8a/agent2api-server; do
             readelf -h "$bin" | grep -q 'AArch64'
             readelf -l "$bin"
             readelf -d "$bin"
@@ -77,7 +76,7 @@ jobs:
             fi
           done
           readelf -l build/native/arm64-v8a/agent2api-server | grep -q '/system/bin/linker64'
-          sha256sum build/native/arm64-v8a/* > build/native/SHA256SUMS
+          sha256sum build/native/arm64-v8a/agent2api-server > build/native/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: native-arm64
@@ -129,7 +128,10 @@ jobs:
           python3 - "$APK" <<'PY'
           import sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
-              for name in ('lib/arm64-v8a/libagent2api-server.so', 'lib/arm64-v8a/libcloudflared.so', 'assets/ui/index.html', 'assets/ui/m.html', 'assets/ui/m/mobile.js'):
+              assert not any('cloudflared' in name.lower() for name in z.namelist()), 'cloudflared must not be packaged'
+              assert 'lib/arm64-v8a/libagent2api-server.so' in z.namelist(), 'gateway binary missing'
+              assert 'assets/ui/index.html' in z.namelist(), 'management UI missing'
+              for name in ('lib/arm64-v8a/libagent2api-server.so', 'assets/ui/index.html', 'assets/ui/assets/app-icon-192.png'):
                   info = z.getinfo(name)
                   assert info.file_size > 0, name
                   print(name, info.file_size)
@@ -149,3 +151,16 @@ jobs:
           path: delivery/*
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish APK to GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG=v3.6.9-android-20261217
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" delivery/* --clobber
+          else
+            gh release create "$TAG" delivery/* --title "v3.6.9 (Android refactor 2026-12-17)" --notes "Debug APK from the 2026-12-17 refactor build (commit $GITHUB_SHA). Debug build: uninstall any previous version before installing, the debug signature changes per run." --target "$GITHUB_SHA"
+          fi
