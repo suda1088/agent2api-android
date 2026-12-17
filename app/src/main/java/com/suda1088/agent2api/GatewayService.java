@@ -64,9 +64,6 @@ public class GatewayService extends Service {
         long request = requests.incrementAndGet();
         Config.setShouldRun(context, true);
         Config.prefs(context).edit().putBoolean(BREAKER, false).apply();
-        // Older installs may not have a separate tunnel intent yet. Never overwrite an explicit stop.
-        if (!Config.prefs(context).contains(Config.KEY_TUNNEL_WANTED)
-                && !"off".equals(Config.tunnelMode(context))) Config.setTunnelWanted(context, true);
         Intent intent = new Intent(context, GatewayService.class).setAction(restart ? ACTION_RESTART : ACTION_START)
                 .putExtra(REQUEST, request);
         try {
@@ -88,8 +85,6 @@ public class GatewayService extends Service {
         Config.prefs(context).edit().putBoolean(EXPLICIT_STOP, true).apply();
         state = "stopped";
         lastError = "";
-        // Gateway shutdown pauses transport without erasing the user's selected tunnel intent.
-        TunnelService.pause(context);
         GatewayService service = instance;
         if (service != null) service.requestCancel();
         try { context.stopService(new Intent(context, GatewayService.class)); }
@@ -101,6 +96,7 @@ public class GatewayService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        Config.clearRetiredTunnelConfig(this);
         instance = this;
         createChannel();
     }
@@ -192,8 +188,6 @@ public class GatewayService extends Service {
                     state = "running";
                     lastError = "";
                     broadcastState();
-                    if (Config.tunnelWanted(this) && !"off".equals(Config.tunnelMode(this)))
-                        TunnelService.resumeIfWanted(this);
                 });
                 int code = NativeRuntime.waitForExit(ownedChild, () -> current(generation));
                 failure = RetryBudget.exitDescription(code);
@@ -218,7 +212,6 @@ public class GatewayService extends Service {
         if (!current(generation)) return;
         serverProcess = null;
         running = false;
-        TunnelService.pause(this);
         releaseWakeLock();
         long delay = retry.nextDelay();
         if (delay < 0) {
@@ -274,7 +267,6 @@ public class GatewayService extends Service {
             Config.prefs(this).edit().putBoolean(LAST_FAILURE, true).apply();
         }
         releaseWakeLock();
-        TunnelService.pause(this);
         broadcastState();
     }
     @Override public void onDestroy() {

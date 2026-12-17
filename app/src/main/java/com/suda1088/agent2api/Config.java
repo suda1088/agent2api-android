@@ -19,13 +19,8 @@ public final class Config {
 
     /** 监听范围。 */
     public static final String KEY_EXPOSE = "expose";              // local | lan
-    public static final String KEY_TUNNEL = "tunnel";              // off | quick | token
-    public static final String KEY_TUNNEL_TOKEN = "tunnelToken";   // 命名隧道 token
-    public static final String KEY_TUNNEL_WANTED = "tunnelWanted"; // 用户是否要求隧道运行
     public static final String KEY_AUTOSTART = "autostart";        // 开机自启
     public static final String KEY_SHOULD_RUN = "shouldRun";       // 用户希望网关运行（系统回收后恢复）
-    public static final String KEY_LAST_URL = "lastTunnelUrl";     // 上次的公网地址
-    public static final String KEY_LAST_URL_AT = "lastTunnelUrlAt";
 
     private Config() {
     }
@@ -34,36 +29,23 @@ public final class Config {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    /** Remove legacy tunnel credentials/configuration left by earlier APK builds. */
+    public static void clearRetiredTunnelConfig(Context context) {
+        SharedPreferences preferences = prefs(context);
+        if (preferences.contains("tunnel") || preferences.contains("tunnelToken")
+                || preferences.contains("tunnelWanted") || preferences.contains("lastTunnelUrl")
+                || preferences.contains("lastTunnelUrlAt")) {
+            preferences.edit().remove("tunnel").remove("tunnelToken").remove("tunnelWanted")
+                    .remove("lastTunnelUrl").remove("lastTunnelUrlAt").apply();
+        }
+    }
+
     public static boolean exposeLan(Context context) {
         return "lan".equals(prefs(context).getString(KEY_EXPOSE, "local"));
     }
 
     public static void setExposeLan(Context context, boolean lan) {
         prefs(context).edit().putString(KEY_EXPOSE, lan ? "lan" : "local").apply();
-    }
-
-    public static String tunnelMode(Context context) {
-        return prefs(context).getString(KEY_TUNNEL, "off");
-    }
-
-    public static void setTunnelMode(Context context, String mode) {
-        prefs(context).edit().putString(KEY_TUNNEL, mode).apply();
-    }
-
-    public static boolean tunnelWanted(Context context) {
-        return prefs(context).getBoolean(KEY_TUNNEL_WANTED, false);
-    }
-
-    public static void setTunnelWanted(Context context, boolean wanted) {
-        prefs(context).edit().putBoolean(KEY_TUNNEL_WANTED, wanted).apply();
-    }
-
-    public static String tunnelToken(Context context) {
-        return prefs(context).getString(KEY_TUNNEL_TOKEN, "");
-    }
-
-    public static void setTunnelToken(Context context, String token) {
-        prefs(context).edit().putString(KEY_TUNNEL_TOKEN, token).apply();
     }
 
     public static boolean shouldRun(Context context) {
@@ -80,30 +62,6 @@ public final class Config {
 
     public static void setAutostart(Context context, boolean on) {
         prefs(context).edit().putBoolean(KEY_AUTOSTART, on).apply();
-    }
-
-    public static String lastTunnelUrl(Context context) {
-        return prefs(context).getString(KEY_LAST_URL, "");
-    }
-
-    public static void setLastTunnelUrl(Context context, String url) {
-        prefs(context).edit()
-                .putString(KEY_LAST_URL, url == null ? "" : url)
-                .putLong(KEY_LAST_URL_AT, System.currentTimeMillis())
-                .apply();
-    }
-
-    /** Save a confirmed mode/credential change atomically; null keeps an existing credential. */
-    public static void saveTunnel(Context context, String mode, String token) {
-        if (!"off".equals(mode) && !"quick".equals(mode) && !"token".equals(mode)) {
-            throw new IllegalArgumentException("Unknown tunnel mode");
-        }
-        SharedPreferences.Editor edit = prefs(context).edit()
-                .putString(KEY_TUNNEL, mode)
-                .putBoolean(KEY_TUNNEL_WANTED, !"off".equals(mode))
-                .remove(KEY_LAST_URL).remove(KEY_LAST_URL_AT);
-        if (token != null) edit.putString(KEY_TUNNEL_TOKEN, token);
-        edit.apply();
     }
 
     /** 网关监听地址：仅本机回环，或全部网卡。 */

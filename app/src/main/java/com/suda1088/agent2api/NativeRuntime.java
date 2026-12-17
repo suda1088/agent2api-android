@@ -30,7 +30,6 @@ import java.util.Map;
 public final class NativeRuntime {
 
     public static final String SERVER_BIN = "agent2api-server";
-    public static final String CLOUDFLARED_BIN = "cloudflared";
 
     private NativeRuntime() {
     }
@@ -38,11 +37,6 @@ public final class NativeRuntime {
     /** 安装器从 jniLibs 解压出来的网关二进制（nativeLibraryDir，0755，可执行）。 */
     public static File serverBin(Context context) {
         return new File(context.getApplicationInfo().nativeLibraryDir, "lib" + SERVER_BIN + ".so");
-    }
-
-    /** 安装器从 jniLibs 解压出来的 cloudflared（可选，未内置时文件不存在）。 */
-    public static File cloudflaredBin(Context context) {
-        return new File(context.getApplicationInfo().nativeLibraryDir, "lib" + CLOUDFLARED_BIN + ".so");
     }
 
     public static File uiDir(Context context) {
@@ -66,7 +60,7 @@ public final class NativeRuntime {
      *
      * 版本戳放在 filesDir/.assets-version：与 versionName 不同才重解压，
      * 避免每次启动都复制整份 ui/。二进制不走这里——它在安装时已由
-     * 系统解压到 nativeLibraryDir，见 serverBin()/cloudflaredBin()。
+     * 系统解压到 nativeLibraryDir，见 serverBin()。
      */
     public static synchronized void ensureAssets(Context context) throws IOException {
         String version = BuildConfig.VERSION_NAME;

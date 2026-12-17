@@ -36,7 +36,7 @@ public final class DiagnosticText {
         return text
             .replaceAll("(?i)(authorization\\s*[:=]\\s*(?:bearer\\s+)?)[^\\s,;]+", "$1[REDACTED]")
             .replaceAll("(?i)(--token(?:=|\\s+))[^\\s\\\"']+", "$1[REDACTED]")
-            .replaceAll("(?i)((?:[\\\"']?)(?:api[_-]?key|access[_-]?token|refresh[_-]?token|tunnel[_-]?token|password|secret|cookie|set-cookie)(?:[\\\"']?)\\s*[:=]\\s*)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s,;]+)", "$1[REDACTED]")
+            .replaceAll("(?i)((?:[\\\"']?)(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|cookie|set-cookie)(?:[\\\"']?)\\s*[:=]\\s*)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s,;]+)", "$1[REDACTED]")
             .replaceAll("\\bsk-[A-Za-z0-9_-]{8,}\\b", "[REDACTED_KEY]");
     }
 }
