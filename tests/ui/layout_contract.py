@@ -50,6 +50,9 @@ activity = (ROOT / "app/src/main/java/com/suda1088/agent2api/MainActivity.java")
 assert "setSupportMultipleWindows(true)" in activity and "onCreateWindow(" in activity, "WebView popup login handling missing"
 assert "showAppDialog(" in activity and "showLogsSheet(" in activity, "custom app dialog surfaces missing"
 assert "MaterialAlertDialogBuilder" not in activity, "stock default dialogs must not return"
+build_script = (ROOT / "scripts/build-native.sh").read_text()
+assert "Android Wasm Pulley 兼容保护缺失" in build_script, "Android native build must fail closed without the Pulley guard"
+assert "apply_pulley_target(config)?;" in (ROOT / "upstream/patches/android-wasm-pulley.patch").read_text(), "Pulley patch must select interpreter target"
 staging = (ROOT / "scripts/stage-assets.sh").read_text()
 assert 'rm -rf "$DEST_ASSETS/ui/m" "$DEST_ASSETS/ui/m.html"' in staging
 print("PASS separate mobile panel exclusion, light settings surfaces, custom dialogs, and browser popup bridge")
