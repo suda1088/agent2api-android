@@ -81,6 +81,35 @@ Verified: both XML layouts parse; `python3 tests/ui/layout_contract.py` PASS; `s
 - Re-ran `python3 tests/ui/layout_contract.py`: PASS — both layouts, 39 IDs each, matching contracts; mobile panel remains excluded.
 - Re-ran `sh tests/runtime/run.sh` with the pinned JDK 17 environment: PASS — 40 assertions.
 - Re-ran `:app:processDebugResources :app:compileDebugJavaWithJavac :app:lintDebug` with Gradle 8.9, one worker, and a 640 MiB heap: BUILD SUCCESSFUL. Lint remains 0 errors / 126 warnings; the SDK XML version notice and Java deprecation notes are non-fatal.
-- Generated the current source-only package: `/data/releases/Agent2API-Android-refactor-github-20261217.zip`; SHA-256 `92af628a6e73d0220c7d33e4f9d241ce5a609c67fd36d776bbb0cd957c15af10`. It contains 71 source/config files and excludes local.properties, Gradle/build outputs, fetched upstream checkout, generated assets, and removed tunnel classes/scripts.
+- Superseded source-only package from the first 2026-12-17 continuation pass: `/data/releases/Agent2API-Android-refactor-github-20261217.zip`. The latest package is listed below after the WorkBuddy/UI pass.
 
 The following remain explicitly unfinished: native ARM64 gateway compilation on this workspace (the required Rust/NDK toolchain is not available in the current environment and the previous 2 GB attempt was SIGKILLed), GitHub Actions execution, complete APK generation, emulator/physical-device visual and lifecycle testing, and confirmation of the user's native crash root cause from device logs.
+
+## 2026-12-17 11:14 Asia/Shanghai — WorkBuddy login and native UI iteration
+
+- WorkBuddy browser-login trace identified a concrete Android WebView gap: upstream account login can request `window.open()` for an OAuth authorization page, while the Activity previously had no `WebChromeClient.onCreateWindow()` or multiple-window handling. Added a user-gesture-only popup bridge that sends HTTP(S) auth pages to the system browser. This is a high-priority plausible cause, **not yet verified on a physical device**.
+- Management panel load failure now reports actual `GatewayService.state()` and the latest service diagnostic, avoiding the same vague message for both panel fetch failure and native gateway exit.
+- Replaced all native `MaterialAlertDialogBuilder` use with an app-owned custom rounded confirmation/message surface. Long logs now use a purpose-built bottom diagnostic sheet with selectable text and copy action. LAN exposure and stop/exit are explicitly dangerous/confirmed actions.
+- Reduced visual noise: only compact brand and gateway-status hero remain LiquidGlassView surfaces. Network, background and diagnostics use light grouped rounded surfaces. Home/settings navigation now has icon+label buttons in both layouts.
+- Updated `tests/ui/layout_contract.py` to enforce the new surface separation and confirm custom dialog plus WebView popup support.
+- Validation on 2026-12-17: all resource XML parse; runtime policy suite PASS (40); layout contract PASS (39 matching IDs in both layouts); shell syntax PASS; Android resources/Java/Lint BUILD SUCCESSFUL. Lint remains 0 errors / 126 warnings.
+
+No WorkBuddy plugin bundle, complete Android gateway binary, device log or handset was available here. The OAuth popup handling remains unverified against the user's exact plugin/provider login method; gateway process crashes, plugin RPC errors, callback reachability and provider-side failures remain possible. APK generation and physical-device visual/login testing are still outstanding.
+
+- Latest source-only package after this pass: `/data/releases/Agent2API-Android-refactor-github-20261217-ui2.zip`; SHA-256 `5b9f35b1f42e4c1c6eab12e787b5a8bee2e045c77c1e1d9e6bd25df731ace6eb` (74 files; excludes local SDK/build/upstream checkout and deleted tunnel files).
+- A subsequent tiny button-case typography adjustment was added after the full build; it uses standard Android `setTransformationMethod(null)` and must be included in the next full build before any APK release.
+
+## 2026-12-17 17:40 Asia/Shanghai — full console information architecture redesign
+
+- Replaced both home/settings XML trees rather than incrementally decorating the old card stack. New home hierarchy is compact brand row → single gateway hero → two flat local/API endpoint rows. Settings is a separate title/subtitle page with NETWORK, BACKGROUND, DIAGNOSTICS and APP groups separated by dividers, not a sequence of large cards.
+- The main layout uses one LiquidGlassView hero only; the fallback layout uses the same 40-ID/component contract with a static FrameLayout hero. Brand header is flat. Reworked the background to a low-opacity aurora wash and reduced heavy nested rounded surfaces.
+- Replaced dialog presentation with consistent custom bottom sheets (grab handle, clearer hierarchy, danger styling for stop/exit); log viewer uses a taller dedicated diagnostic sheet. Removed the unused stock MaterialAlertDialog theme overlay so it cannot accidentally reintroduce the default dialog appearance.
+- Preserved all controller bindings and service behavior, updated the UI contract and design spec. Home status labels are shorter and direct; endpoints remain copy-on-tap.
+- Revalidated after layout changes: `python3 tests/ui/layout_contract.py` PASS (40 unique IDs per layout; matching set); `sh tests/runtime/run.sh` PASS (40); `bash -n scripts/*.sh` PASS; Android resources, Java compilation and Lint BUILD SUCCESSFUL; all resource XML parse. Lint remains 0 errors / 126 warnings. Gradle emits a non-fatal SDK XML schema version notice and compiler notes about deprecated APIs.
+- No emulator/screenshot/physical device is configured here. Visual quality at different widths, text scales, device bars, and dialog insets is not yet verified. WorkBuddy browser auth and plugin callback also remain without physical-device acceptance. Do not claim design is finally accepted based on compile checks.
+
+## 2026-12-17 17:58 Asia/Shanghai — Chinese UI copy pass
+
+- Localized visible dashboard section labels and endpoint explanation into Chinese; the product name Agent2API and literal API address/path remain unchanged by design.
+- Updated the design specification to document Chinese-first UI.
+- Re-ran layout contracts (40 IDs each), runtime policies (40 assertions), Android resources/Java/Lint and all XML parse: PASS. Still no emulator/handset visual review.

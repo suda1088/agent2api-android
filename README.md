@@ -150,17 +150,18 @@ scripts/
 ### 版本同步与更新提醒
 
 - `scripts/sync-upstream.py` 仅用于维护者查询或更新版本信息；当前工作流不会自动追踪上游、提交版本或创建 Release。
+- Android WebView 对网页登录使用的 `window.open()` 请求提供原生新窗口接管，并将用户手势触发的 HTTP(S) 授权页交由系统浏览器打开；具体插件 OAuth 回调仍需手机实测。
 - WASM 插件在手机上不走原生 JIT：一律用 Pulley 解释执行（补丁 `upstream/patches/android-wasm-pulley.patch`，改上游 `plugin_host/wasm/compilation.rs` 的 `configure_compatible_target`），避免沙箱里可执行内存被拒导致整个网关进程崩溃、日志里还看不到；这些插件大多是等网络请求，慢的那点基本感觉不到。网关进程万一还是异常退出，App 会把退出码写进日志（139=段错误，134=主动中止，137=被系统杀掉）。
 
 ---
 
-## 界面：液态玻璃
+## 界面：轻量液态玻璃控制台
 
-主界面是浅色极光背景上的受控液态玻璃：全屏浅色极光背景（`res/drawable-nodpi/bg_aurora.png`，带细颗粒供透镜折射）+ 悬浮玻璃顶栏 + 玻璃状态卡，用开源库 [QWEA0/Liquid-Glass-Android](https://github.com/QWEA0/Liquid-Glass-Android)（MIT，`com.github.QWEA0:liquidglass:v2.0.11`，JitPack）实现，View 体系，不用 Compose。
+主界面是浅色低对比极光背景上的克制控制台：紧凑品牌行 + 单一网关状态主卡 + 扁平可复制地址行，用开源库 [QWEA0/Liquid-Glass-Android](https://github.com/QWEA0/Liquid-Glass-Android)（MIT，`com.github.QWEA0:liquidglass:v2.0.11`，JitPack）实现，View 体系，不用 Compose。
 
 - API 33+ 走 AGSL 透镜管线：真实 SDF 折射、边缘色散、倾斜设备时高光跟着动；API 24+ 自动降级到 C++/NEON 模糊管线，效果一样能看。
-- 六块玻璃视图的背景来源都是 `#backdrop`（跨层级采样）；背景是静止图片，所以动态背景是关的（`MainActivity.enableGlass()` 里 `setEnableDynamicBackground(false)`），玻璃只在首次捕获一次，滚动时跟着内容走，不逐帧重采样——之前开着是卡顿的主因。
-- 设置区域使用轻量圆角表面，避免堆叠过多玻璃卡片。内嵌管理面板（WebView）不走玻璃：全屏覆盖，玻璃采样 WebView 会让它反复重绘。
+- 两块关键玻璃视图的背景来源都是 `#backdrop`（跨层级采样）；背景是静止图片，所以动态背景是关的（`MainActivity.enableGlass()` 里 `setEnableDynamicBackground(false)`），玻璃只在首次捕获一次，滚动时跟着内容走，不逐帧重采样——之前开着是卡顿的主因。
+- 设置区域使用轻量圆角分组，避免堆叠过多玻璃卡片；首页/设置底栏使用图标与文字双重标识。所有原生弹层统一为自绘底部工作表，日志有独立可滚动面板；内嵌管理面板（WebView）不走玻璃。
 - 折射只在有高频细节的背景上才看得见：纯色或平滑渐变上基本隐形，所以背景特意做了色块边缘 + 颗粒。
 
 ## 协议
