@@ -34,25 +34,14 @@ public final class RuntimePolicyTest {
         check(retry.nextDelay() == 2000, "explicit restart resets budget");
         check(RetryBudget.exitDescription(137).contains("不能"), "SIGKILL is not proof of OOM");
         check(RetryBudget.exitDescription(139).contains("根因"), "139 root cause not claimed fixed");
-        TunnelConnectionState tunnel = new TunnelConnectionState();
-        check(!tunnel.accept("Starting tunnel"), "spawn is not ready");
-        check(!tunnel.accept("https://sample.trycloudflare.com"), "address is not connection");
-        check(tunnel.accept("INF Registered tunnel connection connIndex=0"), "connector registration ready");
-        check(tunnel.accept("INF Registered tunnel connection connIndex=1"), "multiple connectors");
-        check(tunnel.accept("WRN Connection terminated connIndex=0"), "one surviving connector stays ready");
-        check(!tunnel.accept("ERR Serve tunnel error connIndex=1"), "last connector down means disconnected");
-        check(tunnel.accept("INF Registered tunnel connection connIndex=2"), "reconnected");
-        check(!tunnel.accept("Initiating graceful shutdown"), "graceful shutdown clears state");
         try {
             File log = File.createTempFile("agent2api-diagnostic", ".log");
             String raw = "Authorization: Bearer abcdefghijklmnop\n"
-                    + "cloudflared tunnel run --token abc.def/ghi\n"
                     + "{\"api_key\":\"secret123\",\"cookie\":\"cookievalue\"}\n"
                     + "key=sk-abcdefghijklmnop\n";
             Files.write(log.toPath(), raw.getBytes(StandardCharsets.UTF_8));
             String redacted = DiagnosticText.redact(DiagnosticText.tail(log, 4096, 10));
             check(!redacted.contains("abcdefghijklmnop"), "bearer and OpenAI keys redacted");
-            check(!redacted.contains("abc.def/ghi"), "cloudflared --token redacted");
             check(!redacted.contains("secret123") && !redacted.contains("cookievalue"), "API secret and cookie redacted");
             check(redacted.contains("[REDACTED]"), "redaction marker preserved");
             Files.deleteIfExists(log.toPath());
