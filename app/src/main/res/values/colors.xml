@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Deliberately fixed light palette; glass never supplies text contrast. -->
     <color name="a2a_primary">#176C65</color>
     <color name="a2a_primary_container">#DAF0E9</color>
     <color name="a2a_on_primary_container">#17463F</color>
@@ -9,7 +8,7 @@
     <color name="a2a_text">#172E30</color>
     <color name="a2a_text_secondary">#4C6266</color>
     <color name="a2a_text_hint">#63767A</color>
-    <color name="a2a_tunnel_link">#285B8C</color>
+    <color name="a2a_address_link">#285B8C</color>
     <color name="a2a_warning">#855219</color>
     <color name="a2a_outline">#CCDAD6</color>
     <color name="a2a_glass_surface">#E8FFFFFF</color>

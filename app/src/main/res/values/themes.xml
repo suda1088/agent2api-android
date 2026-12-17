@@ -13,12 +13,24 @@
         <item name="colorOnSurfaceVariant">@color/a2a_text_secondary</item>
         <item name="colorOutline">@color/a2a_outline</item>
         <item name="colorError">@color/a2a_error</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.A2A.MaterialAlertDialog</item>
         <item name="android:fontFamily">@font/inter_family</item>
         <item name="android:statusBarColor">@color/a2a_background</item>
         <item name="android:navigationBarColor">@color/a2a_background</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
+
+    <style name="ThemeOverlay.A2A.MaterialAlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="alertDialogStyle">@style/MaterialAlertDialog.A2A</item>
+    </style>
+    <!-- Match dialog container shape to the rounded surfaces used across the app. -->
+    <style name="MaterialAlertDialog.A2A" parent="MaterialAlertDialog.Material3">
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearanceOverlay.A2A.Dialog</item>
+    </style>
+    <style name="ShapeAppearanceOverlay.A2A.Dialog" parent="ShapeAppearanceOverlay.MaterialAlertDialog.Material3">
+        <item name="cornerSize">28dp</item>
     </style>
 
     <style name="Text.A2A.Label" parent="">
@@ -88,7 +100,7 @@
         <item name="android:paddingBottom">12dp</item>
         <item name="android:paddingStart">14dp</item>
         <item name="android:paddingEnd">14dp</item>
-        <item name="android:textColor">@color/a2a_tunnel_link</item>
+        <item name="android:textColor">@color/a2a_address_link</item>
         <item name="android:fontFamily">monospace</item>
         <item name="android:textSize">13sp</item>
         <item name="android:background">@drawable/bg_address</item>
