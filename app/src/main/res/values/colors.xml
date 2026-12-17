@@ -12,6 +12,7 @@
     <color name="a2a_warning">#855219</color>
     <color name="a2a_outline">#CCDAD6</color>
     <color name="a2a_glass_surface">#E8FFFFFF</color>
+    <color name="a2a_status_bg">#E6FCFDFC</color>
     <color name="a2a_soft_surface">#CCF8FCFA</color>
     <color name="a2a_accent_lilac">#EAE8F5</color>
     <color name="a2a_error">#AA3944</color>
