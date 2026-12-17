@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="a2a_primary">#8BD6C9</color>
+    <color name="a2a_primary_container">#234B45</color>
+    <color name="a2a_on_primary_container">#D6F1E8</color>
+    <color name="a2a_background">#101817</color>
+    <color name="a2a_surface">#192321</color>
+    <color name="a2a_text">#E5F0EC</color>
+    <color name="a2a_text_secondary">#B1C5BD</color>
+    <color name="a2a_text_hint">#9BAEA7</color>
+    <color name="a2a_address_link">#A6CCF1</color>
+    <color name="a2a_warning">#E9BE81</color>
+    <color name="a2a_outline">#455A54</color>
+    <color name="a2a_glass_surface">#D51B2925</color>
+    <color name="a2a_soft_surface">#D51D2A26</color>
+    <color name="a2a_accent_lilac">#393447</color>
+    <color name="a2a_error">#FFB4AB</color>
+</resources>
